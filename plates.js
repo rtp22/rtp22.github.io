@@ -1,4 +1,4 @@
-// The drawings of the Plates mock-up. Each is computed from the equation of the paper or post it stands for.
+// Drawings. Each is computed from the equation of the paper or post it stands for.
 const Plates = (() => {
   // F_{N+1} = (F_N + h) / (F_N + h + 1), F_0 = 0: eq. (3) of Pates and Yamamoto, "Scale Free Bounds on the
   // Amplification of Disturbances in Mass Chains", ACC 2018. |F_N(h)|, or with every the most over all lengths to N.
