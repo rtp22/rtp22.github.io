@@ -13,7 +13,7 @@ const Penrose = (() => {
         const K = E.map((e, i) => (i === j ? m : i === k ? l : Math.ceil(x * e[0] + y * e[1] + g[i])));
         const at = (p, q) => E.reduce((v, e, i) => { const w = K[i] + (i === j ? p : i === k ? q : 0); return [v[0] + w * e[0], v[1] + w * e[1]]; }, [0, 0]);
         const v = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
-        out.push({ j, k, m, l, x, y, v, c: [(v[0][0] + v[2][0]) / 2, (v[0][1] + v[2][1]) / 2], thick: k - j === 1 || k - j === 4 });
+        out.push({ j, k, m, l, x, y, v, s: K.reduce((a, b) => a + b, 0), c: [(v[0][0] + v[2][0]) / 2, (v[0][1] + v[2][1]) / 2], thick: k - j === 1 || k - j === 4 });
       }
     }
     const o = E.reduce((v, e, i) => [v[0] + g[i] * e[0], v[1] + g[i] * e[1]], [0, 0]); // the tiling is the plane times 5/2, moved by this much: take it out

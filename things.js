@@ -32,7 +32,7 @@ const Things = (() => {
     return { at: `${it.kind}, ${it.year}${ways.length ? `. ${ways.map(([h, n]) => `<a href="${h}">${n}</a>`).join(", ")}` : ""}`, more }; }
   // A story by the start of its title, and a video in the same way.
   const story = (t) => of(ITEMS.find((i) => i.story && i.title.startsWith(t))), video = (t) => of(ITEMS.find((i) => i.v && i.title.startsWith(t)));
-  function person(p, meta) { const n = p.works.length, art = (S) => Play.turning(p, S); return { c: C[p.w ?? 0], art, small: art, title: esc(p.name), name: esc(p.name), href: p.at, meta: meta ?? (n ? `${n} ${n > 1 ? "papers" : "paper"}` : ""), ...WORDS["h-" + p.slug] }; }
+  function person(p, meta) { const n = p.works.length, art = (S) => Play.turning(p, S); return { c: C[p.w ?? 0], art, small: art, title: esc(p.name), name: esc(p.name), href: p.at, meta: meta ?? (n ? `${n} ${n > 1 ? "papers" : "paper"}` : "") }; }
   // A page of the tree: an area, a course, or a page of the menu.
   const node = (n) => ({ c: n.c, ...(n.i ? photo(`pack/pic/${n.i}.jpg`) : move(n.m, n.c)), title: n.name, say: n.say, href: n.href, id: n.id });
   // The way up from a thing.
