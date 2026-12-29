@@ -1,0 +1,15 @@
+/* A story: a head like every other piece, then a column to read. */
+main.tale{background:var(--d)}main.tale .piece{min-height:min(56dvh,540px)}main.tale .piece .txt{padding-top:92px}@media(max-width:760px){main.tale{padding-top:46px}main.tale .piece .txt{padding-top:22px}}main.tale .piece .pic{max-height:600px}
+.story{background:var(--ground);padding:56px 24px 70px;font-size:22px;line-height:1.5;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,37em) minmax(0,1fr)}.story>*{grid-column:2;margin:0 0 1.05em}.story [id]{scroll-margin-top:84px}.story h2{font-size:34px;margin-top:.9em}.story ul,.story ol{padding-left:1.3em}.story ul{list-style:disc}.story li{margin-bottom:.4em}.story a{text-decoration-thickness:1px;text-underline-offset:3px}
+.story figure{margin:1.2em 0 1.8em}.story figure figure{margin:0}.story figure:has(>figure){display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}.story img,.story video{display:block;max-width:100%;max-height:min(76vh,640px);margin:auto;height:auto;background:#fff}.story video{background:none}.story figcaption{margin-top:10px;font-size:18px;line-height:1.35;opacity:.85}
+.story>.lead{grid-column:1/-1;margin:0 auto 1.8em;width:100%;max-width:1000px}.story>.lead img{width:100%;object-fit:contain}
+.story .katex{font-size:1.04em}.story .katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}.story table{border-collapse:collapse}.story td,.story th{border:1px solid #f6ecd955;padding:6px 12px}.story blockquote{margin-left:0;padding-left:20px;border-left:3px solid var(--m,#f6ecd955)}.story pre{overflow:auto;font-size:16px}.story hr{width:100%;border:0;border-top:1px solid #f6ecd944}
+.parts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.parts a{min-width:46px;min-height:46px;display:inline-flex;align-items:center;justify-content:center;border:2px solid currentColor;font-weight:700;text-decoration:none;padding:0 12px}.parts a:hover,.parts [aria-current]{background:var(--l);color:var(--d)}
+@media(max-width:760px){.story{font-size:20px;padding:34px 22px 44px}}
+
+.story details{margin:1.2em 0;border-left:4px solid var(--hi,currentColor);padding-left:1em}
+.story summary{cursor:pointer;font-weight:800;padding:.4em 0}
+/* The pictures of a story, drawn in the style of the site. */
+.art,.move{display:block}.art>svg{display:block;width:100%;height:auto;max-height:640px;margin:auto}.move>canvas{display:block;width:100%;max-width:640px;margin:auto;aspect-ratio:1}.lead .move>canvas{max-width:none;aspect-ratio:2/1;object-fit:cover}
+/* The films are drawn on black, and the black goes into the page. */
+.story video{mix-blend-mode:screen}

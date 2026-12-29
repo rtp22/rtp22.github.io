@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>From pedal to PID</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="font/lessons.css">
+<style>
+/* Layout: the running process and its plots at the left, the step's words and controls at the right. The strip on top is the order of the steps. */
+:root{
+  --bg:#f3f5f6; --surface:#fcfcfb; --fg:#0f1418; --muted:#55606a; --rule:#d6dbdf; --grid:#e4e7ea;
+  --accent:#0f6c74; --accent-soft:#dcefef;
+  --sky1:#cfe3ef; --sky2:#f1f6f8; --far:#b7c8cf; --mid:#6f9a7e; --ground:#a9c19b; --road:#4a5257; --lane:#f4f4f2;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300;
+  --display:"Archivo",system-ui,sans-serif; --body:"Source Sans 3",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111416; --surface:#1a1a19; --fg:#f0efec; --muted:#b9bdb8; --rule:#30363a; --grid:#262b2e;
+  --accent:#5fc0c8; --accent-soft:#17323a;
+  --sky1:#1b2c38; --sky2:#24323a; --far:#2f4049; --mid:#2f5a40; --ground:#2c3d2b; --road:#3a4045; --lane:#d9d9d4;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#2f9a2f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111416; --surface:#1a1a19; --fg:#f0efec; --muted:#b9bdb8; --rule:#30363a; --grid:#262b2e;
+  --accent:#5fc0c8; --accent-soft:#17323a;
+  --sky1:#1b2c38; --sky2:#24323a; --far:#2f4049; --mid:#2f5a40; --ground:#2c3d2b; --road:#3a4045; --lane:#d9d9d4;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#2f9a2f; color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;margin:0}
+button,input{font:inherit}
+h1{font-family:var(--display);font-size:1.45rem;line-height:1.15;margin:0;text-wrap:balance}
+p{margin:0}
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;max-width:1900px;margin:0 auto}
+.top{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
+.strip{display:flex;gap:4px;flex:1 1 320px;min-width:0}
+.stage{flex:1;min-width:0;padding:5px 6px;border:0;border-top:4px solid var(--rule);background:none;color:var(--muted);font:500 .85rem var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-align:left}
+.stage.done{border-top-color:var(--accent);color:var(--fg)}
+.stage.now{border-top-color:var(--accent);background:var(--accent-soft);color:var(--fg);font-weight:700}
+.navs{display:flex;gap:6px;align-items:center}
+.main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:12px;min-height:0}
+.left{display:grid;grid-template-rows:minmax(150px,1fr) minmax(230px,1.5fr);gap:10px;min-height:0;min-width:0}
+.box{background:var(--surface);border:1px solid var(--rule);border-radius:4px;position:relative;min-height:0;min-width:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+.key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.84rem;color:var(--muted);border-block:1px solid var(--rule);padding-block:5px}
+.sym b{font:600 .95rem var(--mono);color:var(--accent)}
+.cap{color:var(--muted);font-size:.82rem;display:block}
+ol.do{margin:0;padding-left:1.3em;font-weight:600;display:flex;flex-direction:column;gap:2px}
+ol.do b{color:var(--accent)}
+.right{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-height:0;min-width:0}
+.words{overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.words>*{flex:none}
+.eyebrow{font:500 .76rem var(--mono);color:var(--muted);letter-spacing:.02em}
+#stepHtml{display:flex;flex-direction:column;gap:10px;max-width:66ch}
+.task{border-top:1px solid var(--rule);padding-top:9px;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.task .ask{color:var(--fg)}
+.answer{background:var(--accent-soft);padding:7px 10px;border-radius:3px}
+.aside{color:var(--muted);font-size:.92rem}
+#diagram{position:absolute;left:8px;top:8px;width:min(52%,360px);aspect-ratio:4/1;height:auto;display:block;background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:3px}
+#diagram rect{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+#diagram line,#diagram path{stroke:var(--fg);stroke-width:1.5;fill:none}
+#diagram .arrow{fill:var(--fg);stroke:none}
+#diagram text{fill:var(--fg);font:600 13px var(--display)}
+#diagram text.sig{fill:var(--muted);font:12px var(--mono)}
+.figs{display:grid;gap:6px}
+#curve{height:150px}
+#twin{height:190px}
+.readout{font:500 .84rem var(--mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.controls{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.grp{display:flex;flex-direction:column;gap:3px}
+.grp small{color:var(--muted);font-size:.78rem}
+.row{display:flex;gap:5px;flex-wrap:wrap}
+.btn{padding:4px 10px;border:1px solid var(--rule);background:var(--surface);color:var(--fg);border-radius:3px;cursor:pointer;font-size:.92rem}
+.btn:hover{border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.on{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.small{font-size:.84rem;padding:2px 8px}
+.slider{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3.6em;align-items:center;gap:8px}
+.slider label{font:600 .95rem var(--mono)}
+.slider label small{font:400 .8rem var(--body);color:var(--muted)}
+.slider output{font:500 .88rem var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:900px){
+  html,body{height:auto}
+  .app{height:auto}
+  .main{grid-template-columns:minmax(0,1fr)}
+  .left{grid-template-rows:180px 300px}
+  .right{grid-template-rows:auto auto}
+  .words{overflow:visible}
+}
+</style>
+
+<div class="app">
+  <div class="top">
+    <div class="strip" id="strip"></div>
+    <div class="navs">
+      <button class="btn" id="prev" aria-label="Previous step">←</button>
+      <button class="btn primary" id="next" aria-label="Next step">→</button>
+    </div>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="box">
+        <canvas id="scene" aria-label="The process running"></canvas>
+        <svg id="diagram" viewBox="0 0 440 110" role="img" aria-label="The simple feedback loop: r and y go into the controller, u goes into the process, y comes out"></svg>
+      </div>
+      <div class="box"><canvas id="plot" aria-label="The signals plotted against time"></canvas></div>
+    </div>
+    <div class="right">
+      <div class="box words">
+        <div class="eyebrow" id="stepCount"></div>
+        <h1 id="stepTitle"></h1>
+        <div class="key" id="key"></div>
+        <div class="figs" id="figs">
+          <div id="curveWrap"><small class="cap">The controller's rule: u for each e. The blue dot is the car now.</small>
+          <canvas id="curve" aria-label="The control signal against the control error, with the loop's present point"></canvas></div>
+          <canvas id="twin" aria-label="Two error curves with the same present error and the same area" hidden></canvas>
+          <div class="readout" id="readout" hidden></div>
+        </div>
+        <div id="stepHtml"></div>
+      </div>
+      <div class="box controls" id="ctrls"></div>
+    </div>
+  </div>
+</div>
+<script>
+// The simulation every explainer shares: a controller and a loop around any process.
+// It knows nothing of cars or pans. A process is an object holding:
+//   u: {label, unit, min, max}, y: {label, unit}, time: {window, speedup}
+//   reset(y0)      to rest at the measurement y0
+//   step(u, dt)    one step with the control signal u
+//   read()         the measurement signal now
+//   uAt(y)         the control signal that holds y on the flat, undisturbed
+//   draw(ctx, w, h, css)  the picture, and whatever disturbances it offers
+// A controller follows the notes' forms: on/off, u0 + K e, and K(e + (1/Ti)∫e dt + Td de/dt).
+(() => {
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+  function controller(process) {
+    const c = {
+      kind: "manual", uMan: 0, u0: 50, K: 2, Ti: 15, Td: 0, I: 0, ef: 0,
+      // A change of kind or setting is bumpless: the integral takes up what the signal already was.
+      set(kind, uNow, e) {
+        c.kind = kind;
+        c.I = uNow - c.K * e;
+        c.ef = e;
+        if (kind === "manual") c.uMan = uNow;
+      },
+      update(r, y, dt) {
+        const e = r - y, { min, max } = process.u;
+        if (c.kind === "manual") return { u: clamp(c.uMan, min, max), e, P: 0, I: 0, D: 0 };
+        if (c.kind === "onoff") return { u: e > 0 ? max : min, e, P: 0, I: 0, D: 0 };
+        const P = c.K * e;
+        if (c.kind === "P") return { u: clamp(c.u0 + P, min, max), e, P, I: c.u0, D: 0 };
+        let D = 0;
+        if (c.kind === "PID" && c.Td > 0) {
+          const Tf = Math.max(c.Td / 8, 0.05); // the derivative is filtered, as any real one is
+          D = c.K * c.Td * (e - c.ef) / Tf;
+          c.ef += (e - c.ef) / Tf * dt;
+        } else c.ef = e;
+        const raw = P + c.I + D, u = clamp(raw, min, max);
+        // The integral stops growing while the signal is against its limit and the error would push it further.
+        if (raw === u || (raw > max && e < 0) || (raw < min && e > 0)) c.I += c.K / c.Ti * e * dt;
+        return { u, e, P, I: c.I, D };
+      },
+    };
+    return c;
+  }
+
+  function loop(process, y0) {
+    process.reset(y0);
+    const ctrl = controller(process);
+    ctrl.uMan = process.uAt(y0);
+    ctrl.I = ctrl.uMan;
+    const L = {
+      process, ctrl, r: y0, t: 0, u: ctrl.uMan, e: 0, y: y0, parts: { P: 0, I: 0, D: 0 }, hist: [], lastRec: -1,
+      step(dt) {
+        const out = ctrl.update(L.r, process.read(), dt);
+        process.step(out.u, dt);
+        L.t += dt; L.u = out.u; L.y = process.read(); L.e = L.r - L.y;
+        L.parts = { P: out.P, I: out.I, D: out.D };
+        if (L.t - L.lastRec >= 0.1 * (process.time.speedup / 4)) {
+          L.lastRec = L.t;
+          L.hist.push({ t: L.t, r: L.r, y: L.y, e: L.e, u: L.u, P: out.P, I: out.I, D: out.D });
+          if (L.hist.length > 2000) L.hist.shift();
+        }
+      },
+      run(seconds, dt = 0.02) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) L.step(dt); },
+    };
+    return L;
+  }
+
+  globalThis.Sim = { controller, loop, clamp };
+})();
+</script>
+<script>
+// The process of the cruise control: a vehicle on a road, with an engine that answers late.
+// One percent of pedal holds two km/h on the flat, for every vehicle; mass sets how fast it gets there.
+(() => {
+  const VEHICLES = {
+    sports: { label: "Sports car", m: 750 },
+    car: { label: "Car", m: 1500 },
+    truck: { label: "Truck", m: 4500 },
+  };
+  const B = 50, FMAX = 100 * 2 / 3.6 * B, G = 9.81, ENGINE_T = 2, DELAY = 0.6, AHEAD = 60, DRAG = 45;
+
+  const TYRE = "#1b1f23", RIM = "#c9ced2", GLASS = "#b9d8e8";
+  function wheel(c, x, y, r, S) {
+    c.fillStyle = TYRE; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.fillStyle = RIM; c.beginPath(); c.arc(x, y, r * .62, 0, 7); c.fill();
+    c.strokeStyle = TYRE; c.lineWidth = r * .14; const a0 = S.pos * 1.4;
+    for (let i = 0; i < 5; i++) { const a = a0 + i * 2 * Math.PI / 5; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * r * .62, y + Math.sin(a) * r * .62); c.stroke() }
+    c.fillStyle = TYRE; c.beginPath(); c.arc(x, y, r * .14, 0, 7); c.fill();
+  }
+  function driver(c, x, y, r) { c.fillStyle = "#3a2c25"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() }
+  // In these three, one unit is about a third of a metre: x forward, y up as negative, the road at zero.
+  function sportsCar(c, css, S) {
+    c.fillStyle = TYRE; c.beginPath(); c.moveTo(-13, -5.1); c.lineTo(-14.6, -6.4); c.lineTo(-10.8, -6.4); c.lineTo(-10.2, -5); c.fill(); // the wing
+    c.fillStyle = css.s2;
+    c.beginPath(); c.moveTo(-13.4, -1.4); c.bezierCurveTo(-14, -3, -13.8, -4.4, -12.4, -4.9); c.bezierCurveTo(-9.5, -5.1, -7.5, -5.7, -5.2, -6.7);
+    c.bezierCurveTo(-3, -7.5, 0, -7.5, 1.8, -6.6); c.bezierCurveTo(3.6, -5.5, 5.4, -4.7, 8, -4.2); c.bezierCurveTo(11, -3.7, 13.6, -3.3, 14.2, -2.2);
+    c.bezierCurveTo(14.5, -1.6, 14.2, -1, 13.6, -1); c.lineTo(-12.8, -1); c.closePath(); c.fill();
+    c.fillStyle = GLASS; c.beginPath(); c.moveTo(-5, -6.1); c.bezierCurveTo(-3, -7, 0, -7, 1.3, -6.3); c.bezierCurveTo(2.2, -5.7, 3, -5.2, 3.8, -4.9); c.lineTo(-6.3, -4.9); c.closePath(); c.fill();
+    driver(c, -.8, -5.7, .75);
+    c.strokeStyle = "rgba(0,0,0,.28)"; c.lineWidth = .18; c.beginPath(); c.moveTo(-11, -3.3); c.bezierCurveTo(-5, -3.9, 3, -3.9, 12, -3); c.stroke();
+    c.fillStyle = "rgba(0,0,0,.45)"; c.beginPath(); c.moveTo(-3.6, -2.1); c.lineTo(-.6, -2.1); c.lineTo(-1.4, -3.1); c.lineTo(-3, -3.1); c.fill();
+    c.fillStyle = "#ffe9a8"; c.beginPath(); c.ellipse(12.6, -3, 1.1, .4, .2, 0, 7); c.fill();
+    c.fillStyle = S.u < 5 ? "#ff2a2a" : "#a81818"; c.fillRect(-13.8, -4.2, .7, 1);
+    wheel(c, -8.4, -2.1, 2.1, S); wheel(c, 8.4, -2.1, 2.1, S);
+  }
+  function saloon(c, css, S) {
+    c.fillStyle = css.accent;
+    c.beginPath(); c.moveTo(-12.5, -1.4); c.bezierCurveTo(-13, -3, -12.8, -4.6, -11.6, -5); c.lineTo(-7.5, -5.3); c.bezierCurveTo(-6, -7.6, -4.4, -8.8, -2, -8.8);
+    c.lineTo(2, -8.8); c.bezierCurveTo(4, -8.8, 5.6, -7, 7, -5.2); c.bezierCurveTo(9.6, -5, 12.4, -4.5, 12.9, -3); c.bezierCurveTo(13.2, -2, 13, -1.2, 12.4, -1); c.lineTo(-12, -1); c.closePath(); c.fill();
+    c.fillStyle = GLASS; c.beginPath(); c.moveTo(-6.4, -5.4); c.bezierCurveTo(-5.2, -7.2, -4, -8, -2.2, -8); c.lineTo(-.4, -8); c.lineTo(-.4, -5.4); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(.4, -8); c.lineTo(1.9, -8); c.bezierCurveTo(3.6, -8, 4.8, -6.8, 5.8, -5.4); c.lineTo(.4, -5.4); c.closePath(); c.fill();
+    driver(c, 2, -6.6, .85);
+    c.strokeStyle = "rgba(0,0,0,.28)"; c.lineWidth = .15; c.beginPath(); c.moveTo(0, -5); c.lineTo(0, -1.4); c.stroke();
+    c.fillStyle = "#ffe9a8"; c.fillRect(11.8, -3.8, 1, .7); c.fillStyle = S.u < 5 ? "#ff2a2a" : "#a81818"; c.fillRect(-12.9, -4, .6, 1);
+    wheel(c, -8, -2.2, 2.2, S); wheel(c, 8, -2.2, 2.2, S);
+  }
+  function truck(c, css, S) {
+    c.fillStyle = css.surface; c.strokeStyle = css.muted; c.lineWidth = .15; c.beginPath(); c.roundRect(-19, -13, 25, 10, .4); c.fill(); c.stroke();
+    c.fillStyle = css.s1; c.fillRect(-19, -6.2, 25, 1.1);
+    c.fillStyle = css.fg; c.font = "600 2.1px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("PID & Sons", -6.5, -9.4); c.textAlign = "left";
+    c.fillStyle = css.accent; c.beginPath(); c.moveTo(7, -3); c.lineTo(7, -11.8); c.lineTo(11, -11.8); c.bezierCurveTo(12.4, -11.8, 13, -9.5, 13.6, -7.4); c.bezierCurveTo(14.2, -6.8, 14.4, -5, 14.2, -3); c.closePath(); c.fill();
+    c.fillStyle = GLASS; c.beginPath(); c.moveTo(9, -7.2); c.lineTo(9, -10.9); c.lineTo(10.9, -10.9); c.bezierCurveTo(11.8, -10.9, 12.3, -9, 12.8, -7.2); c.closePath(); c.fill();
+    driver(c, 10.4, -8.4, .85);
+    c.fillStyle = TYRE; c.fillRect(-19, -3.4, 33, .8); c.fillStyle = "#ffe9a8"; c.fillRect(13.6, -4.6, .7, .8);
+    wheel(c, -15, -2.2, 2.2, S); wheel(c, -10, -2.2, 2.2, S); wheel(c, 10, -2.2, 2.2, S);
+  }
+
+  function car() {
+    const S = { pos: 0, v: 0, F: 0, buf: [], m: VEHICLES.car.m, statik: false, windOn: false, w: 0, t: 0, u: 0, acc: 0, changes: [] }, smoke = [];
+    const seg = x => { let c = S.changes[0]; for (const k of S.changes) { if (k.x <= x) c = k; else break } return c };
+    const grade = x => seg(x).g;
+    const height = x => { const c = seg(x); return c.x < -1e8 ? 0 : c.h + c.g * (x - c.x) };
+
+    const P = {
+      id: "car",
+      name: "Car",
+      blocks: { process: "Car", y: "speed", u: "pedal", d: "hill, wind" },
+      u: { label: "Pedal", unit: "%", min: 0, max: 100 },
+      y: { label: "Speed", unit: "km/h", dial: [0, 200] },
+      time: { window: 90, speedup: 4 },
+      vehicles: VEHICLES,
+      get vehicle() { return Object.keys(VEHICLES).find(k => VEHICLES[k].m === S.m) },
+      setVehicle(k) { S.m = VEHICLES[k].m },
+      setStatic(on) { S.statik = on },
+      get isStatic() { return S.statik },
+      reset(y0) {
+        Object.assign(S, { pos: 0, v: y0 / 3.6, F: B * y0 / 3.6, windOn: false, w: 0, t: 0, changes: [{ x: -1e9, g: 0, h: 0 }] });
+        S.buf = new Array(Math.round(DELAY / 0.02)).fill(P.uAt(y0));
+      },
+      uAt: y => B * y / 3.6 / FMAX * 100,
+      read: () => S.v * 3.6,
+      // The grade changes 60 m ahead of the car and holds, so the road can be seen coming.
+      setGrade(g) {
+        const x = S.pos + AHEAD;
+        S.changes = S.changes.filter(c => c.x < x);
+        const last = S.changes[S.changes.length - 1];
+        if (last.g === g) return;
+        S.changes.push({ x, g, h: last.h + last.g * (x - Math.max(last.x, -1e9)) });
+      },
+      setWind(on) { S.windOn = on },
+      get grade() { return grade(S.pos) },
+      get windOn() { return S.windOn },
+      step(u, dt) {
+        S.t += dt; S.u = u;
+        const v0 = S.v;
+        S.w += ((S.windOn ? 14 + 2 * Math.sin(0.7 * S.t) + 1.5 * Math.sin(1.9 * S.t) : 0) - S.w) / 3 * dt;
+        const load = S.m * G * grade(S.pos) + DRAG * S.w;
+        if (S.statik) { // the process with no dynamics: speed follows pedal at once, y(t) = f(u(t))
+          S.v = Math.max(0, (FMAX * u / 100 - load) / B);
+          S.F = B * S.v + load; S.buf.fill(u);
+        } else {
+          S.buf.push(u);
+          S.F += (FMAX * S.buf.shift() / 100 - S.F) / ENGINE_T * dt;
+          S.v = Math.max(0, S.v + (S.F - B * S.v - load) / S.m * dt);
+        }
+        S.acc += ((S.v - v0) / dt - S.acc) * dt / 0.5;
+        S.pos += S.v * dt;
+      },
+      draw(c, w, h, css) {
+        const ppm = Math.max(2, w / 320), ex = 3, carX = w * 0.40, baseY = h * 0.74, T = S.t;
+        const h0 = height(S.pos), X = x => carX + (x - S.pos) * ppm, Y = x => baseY - (height(x) - h0) * ppm * ex;
+        const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css.sky1); g.addColorStop(1, css.sky2);
+        c.fillStyle = g; c.fillRect(0, 0, w, h);
+        // the sun and clouds, far away and slow
+        c.fillStyle = css.s4; c.globalAlpha = .55; c.beginPath(); c.arc(w * .62, h * .17, h * .06, 0, 7); c.fill(); c.globalAlpha = 1;
+        c.fillStyle = css.surface; c.globalAlpha = .8;
+        for (let i = 0; i < 4; i++) {
+          const span = w + 240, x = (((i * span / 4 - S.pos * ppm * .03 - T * (2 + S.w * .4)) % span) + span) % span - 120, y = h * (.1 + .07 * ((i * 3) % 4)), r = h * .045;
+          c.beginPath(); c.arc(x, y, r, 0, 7); c.arc(x + r * 1.1, y - r * .3, r * 1.2, 0, 7); c.arc(x + r * 2.3, y, r * .9, 0, 7); c.fill();
+        }
+        c.globalAlpha = 1;
+        c.fillStyle = css.far; c.beginPath(); c.moveTo(0, h);
+        for (let px = 0; px <= w + 8; px += 8) { const xw = (px + S.pos * ppm * 0.06) / 60; c.lineTo(px, h * 0.52 - 28 * Math.sin(xw) - 16 * Math.sin(xw * 2.7 + 1) - 10 * Math.sin(xw * 5.3)) }
+        c.lineTo(w, h); c.fill();
+        const off = S.pos * 0.35, sp = 55, sway = S.w * 0.9;
+        for (let k = Math.floor((off - carX / ppm) / sp) - 1; k <= Math.ceil((off + (w - carX) / ppm) / sp) + 1; k++) {
+          const xw = k * sp + ((k * 37) % 23), px = carX + (xw - off) * ppm, size = (18 + ((k * 53) % 14)) * ppm / 3, by = h * 0.6;
+          c.fillStyle = css.mid; c.beginPath(); c.moveTo(px - size * 0.5, by); c.lineTo(px + sway * size / 20, by - size * 1.8); c.lineTo(px + size * 0.5, by); c.fill();
+        }
+        c.beginPath(); c.moveTo(0, h); for (let px = 0; px <= w; px += 4) c.lineTo(px, Y(S.pos + (px - carX) / ppm)); c.lineTo(w, h); c.closePath(); c.fillStyle = css.ground; c.fill();
+        const rw = Math.max(10, h * 0.07);
+        c.beginPath(); for (let px = 0; px <= w; px += 4) { const yy = Y(S.pos + (px - carX) / ppm); px ? c.lineTo(px, yy) : c.moveTo(px, yy) }
+        c.strokeStyle = css.road; c.lineWidth = rw; c.stroke();
+        c.strokeStyle = css.lane; c.lineWidth = Math.max(2, rw * 0.14);
+        const xa = S.pos - carX / ppm, xb = S.pos + (w - carX) / ppm;
+        for (let x = Math.floor(xa / 12) * 12; x < xb; x += 12) { c.beginPath(); c.moveTo(X(x), Y(x) + rw * 0.1); c.lineTo(X(x + 6), Y(x + 6) + rw * 0.1); c.stroke() }
+        const fs = Math.max(11, h * 0.055); c.font = `600 ${fs}px ${css.mono}`;
+        for (const k of S.changes) {
+          if (k.x < -1e8) continue; const px = X(k.x); if (px < -60 || px > w + 60) continue;
+          const txt = k.g > 0 ? "5% up" : k.g < 0 ? "5% down" : "flat", py = Y(k.x) - rw / 2 - h * 0.25;
+          c.fillStyle = css.s4; const tw = c.measureText(txt).width + 14; c.beginPath(); c.roundRect(px - tw / 2, py - fs * 0.8, tw, fs * 1.6, 4); c.fill();
+          c.fillStyle = "#111"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(txt, px, py); c.textAlign = "left";
+          c.strokeStyle = css.fg; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py + fs * 0.8); c.lineTo(px, Y(k.x) - rw / 2); c.stroke();
+        }
+        // the vehicle, pitching back under power and nosing down when it slows, and its exhaust
+        const scale = ppm * 2, cy = Y(S.pos) - rw / 2, tilt = Math.atan(grade(S.pos) * ex) + Sim.clamp(S.acc * 0.05, -.05, .05);
+        const back = S.m === VEHICLES.truck.m ? -19 : S.m === VEHICLES.sports.m ? -14 : -13;
+        const moving = !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+        if (moving && Math.random() < S.u / 100 * .7) smoke.push({ x: carX + back * scale, y: cy - 2.6 * scale, r: scale * (.5 + S.u / 150), a: .35 + S.u / 300 });
+        for (const p of smoke) { p.x -= 1 + S.v * .12 + S.w * .15; p.y -= .2; p.r += .25; p.a *= .96 }
+        while (smoke.length && smoke[0].a < .03) smoke.shift();
+        c.fillStyle = css.muted; for (const p of smoke) { c.globalAlpha = p.a; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 7); c.fill() } c.globalAlpha = 1;
+        c.save(); c.translate(carX, cy); c.rotate(-tilt); c.scale(scale, scale);
+        if (S.m === VEHICLES.sports.m) sportsCar(c, css, S); else if (S.m === VEHICLES.truck.m) truck(c, css, S); else saloon(c, css, S);
+        c.restore();
+        if (S.w > 0.5) {
+          c.strokeStyle = css.fg; c.globalAlpha = Math.min(.5, S.w / 25); c.lineWidth = 1.5;
+          for (let i = 0; i < 26; i++) { const span = w + 80, x = span - ((T * (60 + i * 7) * (1 + S.w * .05) + i * 137) % span) - 40, y = ((i * 61) % 100) / 100 * h * .6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 24 + (i % 5) * 8, y); c.stroke() }
+          c.globalAlpha = 1;
+        }
+      },
+    };
+    return P;
+  }
+  globalThis.Plants = Object.assign(globalThis.Plants || {}, { car });
+})();
+</script>
+<script>
+// The process of the notes' D part: a thick-bottomed pan on a hob. The heat passes from the
+// hob through the iron to the food, so the temperature keeps rising after the knob is turned down.
+(() => {
+  const ROOM = 20, GAIN = 2.2, T_HOB = 15, T_IRON = 50, T_FOOD = 10;
+
+  function pan() {
+    const S = { hob: ROOM, iron: ROOM, food: ROOM, u: 0, t: 0, eggsMade: 0 }, bubbles = [], steam = [], eggs = [], drops = [];
+    const P = {
+      id: "pan",
+      name: "Pan",
+      blocks: { process: "Pan", y: "temperature", u: "hob", d: "cold egg" },
+      u: { label: "Hob", unit: "%", min: 0, max: 100 },
+      y: { label: "Temperature", unit: "°C", dial: [0, 250] },
+      time: { window: 360, speedup: 16 },
+      reset(y0) { Object.assign(S, { hob: y0, iron: y0, food: y0, u: P.uAt(y0), t: 0, eggsMade: 0 }); eggs.length = 0; drops.length = 0 },
+      uAt: y => (y - ROOM) / GAIN,
+      read: () => S.food,
+      addFood() { S.iron -= 25; S.food -= 40; eggs.push({ slot: S.eggsMade++ % 3, age: 0, cook: 0 }); if (eggs.length > 3) eggs.shift() },
+      step(u, dt) {
+        S.t += dt; S.u = u;
+        S.hob += (ROOM + GAIN * u - S.hob) / T_HOB * dt;
+        S.iron += (S.hob - S.iron) / T_IRON * dt;
+        S.food += (S.iron - S.food) / T_FOOD * dt;
+      },
+      draw(c, w, h, css) {
+        const moving = !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+        c.fillStyle = css.sky2; c.fillRect(0, 0, w, h);
+        const cx = w * .4, baseY = h * .72, pw = Math.min(w * .42, h * 1.2), heat = v => Math.min(1, Math.max(0, (v - ROOM) / 200));
+        // the hob's flames, tall with the knob
+        c.fillStyle = css.road; c.fillRect(0, baseY + h * .1, w, h);
+        for (let i = 0; i < 11; i++) {
+          const x = cx - pw * .38 + i * pw * .076, fl = S.u / 100 * h * .08 * (moving ? .75 + .25 * Math.sin(S.t * 3 + i * 1.7) : 1);
+          c.fillStyle = i % 2 ? css.s2 : css.s4; c.beginPath(); c.moveTo(x - h * .012, baseY + h * .1); c.quadraticCurveTo(x, baseY + h * .1 - fl * 1.3, x + h * .012, baseY + h * .1); c.fill();
+        }
+        // the iron glows as it stores heat
+        c.fillStyle = css.fg; c.fillRect(cx - pw / 2, baseY - h * .02, pw, h * .06); c.fillRect(cx - pw / 2, baseY - h * .14, h * .025, h * .13); c.fillRect(cx + pw / 2 - h * .025, baseY - h * .14, h * .025, h * .13); c.fillRect(cx + pw / 2, baseY - h * .13, pw * .32, h * .03);
+        c.globalAlpha = heat(S.iron); c.fillStyle = css.s2; c.fillRect(cx - pw / 2 + 3, baseY - h * .01, pw - 6, h * .04); c.globalAlpha = 1;
+        // the butter melts, then sizzles; a cold egg sits in it until it warms
+        const melt = Math.min(1, heat(S.food) * 1.6);
+        c.fillStyle = css.s4; c.beginPath(); c.ellipse(cx, baseY - h * .035, pw * (.08 + .3 * melt), h * (.035 - .018 * melt), 0, 0, 7); c.fill();
+        // An egg falls, splats with a hiss and a burst of steam, and its white sets as the pan recovers.
+        for (const e of eggs) {
+          e.age += moving ? 1 : 99; e.cook = Math.min(1, e.cook + heat(S.food) * .004);
+          const x = cx + (e.slot - 1) * pw * .26, floorY = baseY - h * .045, FALL = 22, f = e.age / FALL;
+          if (f < 1) {
+            const y = h * .02 + (floorY - h * .02) * f * f;
+            c.fillStyle = css.lane; c.beginPath(); c.ellipse(x, y, h * .03, h * .04, 0, 0, 7); c.fill();
+            c.fillStyle = css.s4; c.beginPath(); c.arc(x, y, h * .018, 0, 7); c.fill();
+            continue;
+          }
+          if (!e.landed) {
+            e.landed = true;
+            if (moving) {
+              for (let i = 0; i < 14; i++) drops.push({ x, y: floorY, vx: (Math.random() - .5) * h * .03, vy: -Math.random() * h * .03, a: 1 });
+              for (let i = 0; i < 14; i++) steam.push({ x: x + (Math.random() - .5) * pw * .2, y: floorY, r: h * .015, a: .55 });
+            }
+          }
+          const spread = Math.min(1, (e.age - FALL) / 24), wob = 1 + .18 * Math.exp(-(e.age - FALL) / 10) * Math.sin((e.age - FALL) * .7);
+          c.globalAlpha = .55 + .45 * e.cook; c.fillStyle = css.lane;
+          c.beginPath(); c.ellipse(x, floorY, pw * .12 * (.35 + .65 * spread) * wob, h * .017 / wob, 0, 0, 7); c.fill(); c.globalAlpha = 1;
+          c.fillStyle = css.s4; c.beginPath(); c.ellipse(x, floorY - h * .012, h * .024, h * .018, 0, 0, 7); c.fill();
+          c.fillStyle = "rgba(255,255,255,.7)"; c.beginPath(); c.arc(x - h * .007, floorY - h * .018, h * .004, 0, 7); c.fill();
+          if (e.age < FALL + 40) { c.globalAlpha = 1 - (e.age - FALL) / 40; c.fillStyle = css.fg; c.font = `600 ${h * .07}px ${css.mono}`; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.fillText("tssss!", x, floorY - h * .1 - (e.age - FALL) * h * .003); c.textAlign = "left"; c.globalAlpha = 1 }
+        }
+        c.fillStyle = css.s4; for (const d of drops) { d.vy += h * .002; d.x += d.vx; d.y += d.vy; d.a *= .94; c.globalAlpha = d.a; c.beginPath(); c.arc(d.x, d.y, h * .006, 0, 7); c.fill() } c.globalAlpha = 1;
+        while (drops.length && drops[0].a < .05) drops.shift();
+        const rate = moving ? heat(S.food) ** 2 * 1.2 : 0;
+        if (Math.random() < rate) bubbles.push({ x: cx + (Math.random() - .5) * pw * .6, y: baseY - h * .05, a: .7 });
+        if (Math.random() < rate * .6) steam.push({ x: cx + (Math.random() - .5) * pw * .5, y: baseY - h * .08, r: h * .012, a: .4 });
+        c.fillStyle = css.lane; for (const b of bubbles) { b.y -= h * .002; b.a *= .9; c.globalAlpha = b.a; c.beginPath(); c.arc(b.x, b.y, h * .006, 0, 7); c.fill() }
+        c.fillStyle = css.muted; for (const s of steam) { s.y -= h * .006; s.x += Math.sin(s.y / 18) * .6; s.r += .2; s.a *= .975; c.globalAlpha = s.a; c.beginPath(); c.arc(s.x, s.y, s.r, 0, 7); c.fill() }
+        c.globalAlpha = 1;
+        while (bubbles.length && bubbles[0].a < .05) bubbles.shift();
+        while (steam.length && steam[0].a < .04) steam.shift();
+        const fs = Math.max(11, h * .055); c.font = `600 ${fs}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "top"; c.textAlign = "left";
+        c.fillText("hob " + Math.round(S.hob) + " °C", cx - pw * .5, baseY + h * .17); c.fillText("iron " + Math.round(S.iron) + " °C", cx + pw * .05, baseY + h * .17);
+      },
+    };
+    return P;
+  }
+  globalThis.Plants = Object.assign(globalThis.Plants || {}, { pan });
+})();
+</script>
+<script>
+// The step-through every explainer shares: a picture and plots at the left, the step's words,
+// controls and tasks at the right. An explainer is a list of steps, each data; see lecture-01.js.
+// A step names: process, y0, r, kind, set (settings), ctrls, plots, range, marks, key and html.
+(() => {
+  const $ = id => document.getElementById(id);
+  const css = {};
+  const readCss = () => {
+    const cs = getComputedStyle(document.documentElement);
+    for (const k of ["bg", "surface", "fg", "muted", "rule", "grid", "accent", "sky1", "sky2", "far", "mid", "ground", "road", "lane", "s1", "s2", "s3", "s4", "s5", "s6", "mono"]) css[k] = cs.getPropertyValue("--" + k).trim();
+  };
+  const fit = c => {
+    const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1, W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
+    const x = c.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0);
+    return { c: x, w: r.width, h: r.height };
+  };
+
+  // ---------- the time plots: y against r, and u. The shaded gap between r and y is e. ----------
+  function drawPlots(L, step) {
+    const { c, w, h } = fit($("plot")); c.clearRect(0, 0, w, h);
+    const fs = Math.max(11, Math.min(14, h / 22)), P = L.process, WIN = P.time.window, b = P.blocks;
+    const parts = step.marks && step.marks.parts && ["PI", "PID"].includes(L.ctrl.kind);
+    const defs = {
+      y: { lo: step.range[0], hi: step.range[1], title: `${P.y.label} y (${P.y.unit})` },
+      u: { lo: parts ? -40 : 0, hi: 110, title: `${P.u.label} u (${P.u.unit})` },
+    };
+    const panels = step.plots.map(k => Object.assign({ key: k }, defs[k]));
+    const left = fs * 3.4, right = fs * 11, top = fs * 1.5, gap = fs * 2, bottom = fs * 1.6;
+    const ph = Math.max(10, (h - top - bottom - gap * (panels.length - 1)) / panels.length);
+    const tEnd = Math.max(L.t, WIN), tStart = tEnd - WIN, X = t => left + (t - tStart) / WIN * (w - left - right);
+    const H = L.hist.filter(q => q.t >= tStart);
+    panels.forEach((p, i) => {
+      p.y0 = top + i * (ph + gap); p.Y = v => p.y0 + ph - (Math.min(Math.max(v, p.lo), p.hi) - p.lo) / (p.hi - p.lo) * ph;
+      c.fillStyle = css.muted; c.font = `${fs * .85}px ${css.mono}`; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText(p.title, left, p.y0 - 3);
+      c.textBaseline = "middle"; c.textAlign = "right";
+      const stepTick = (p.hi - p.lo) > 80 ? 50 : (p.hi - p.lo) > 45 ? 25 : (p.hi - p.lo) > 16 ? 10 : 2;
+      for (let v = Math.ceil(p.lo / stepTick) * stepTick; v <= p.hi; v += stepTick) {
+        const yy = p.Y(v); c.strokeStyle = v === 0 && p.lo < 0 ? css.muted : css.grid; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(left, yy); c.lineTo(w - right, yy); c.stroke(); c.fillText(v, left - 5, yy);
+      }
+    });
+    const last = panels[panels.length - 1]; c.fillStyle = css.muted; c.font = `${fs * .8}px ${css.mono}`; c.textAlign = "center"; c.textBaseline = "top";
+    const every = WIN > 200 ? 60 : 15;
+    for (let t = Math.ceil(tStart / every) * every; t <= tEnd; t += every) if (X(t) > left + fs) c.fillText(t + " s", X(t), last.y0 + ph + 3);
+    c.textAlign = "left";
+    if (H.length < 2) return;
+    const Q = H[H.length - 1], showR = step.ctrls.includes("r") || step.showR;
+    const line = (p, f, col, wd, dash) => { c.beginPath(); H.forEach((q, k) => { const xx = X(q.t), yy = p.Y(f(q)); k ? c.lineTo(xx, yy) : c.moveTo(xx, yy) }); c.strokeStyle = col; c.lineWidth = wd; c.setLineDash(dash || []); c.lineJoin = "round"; c.stroke(); c.setLineDash([]) };
+    const labels = (p, list) => {
+      list.sort((a, b) => p.Y(a[1]) - p.Y(b[1])); const gapL = fs * 1.2; let prev = -1e9;
+      const ys = list.map(l => prev = Math.max(p.Y(l[1]), prev + gapL));
+      const over = ys[ys.length - 1] - (p.y0 + ph), shift = over > 0 ? over : 0;
+      list.forEach(([t, v, col], k) => { const yy = ys[k] - shift; c.fillStyle = col; c.fillRect(w - right + 5, yy - 1.5, 9, 3); c.fillStyle = css.fg; c.font = `600 ${fs * .82}px ${css.mono}`; c.textBaseline = "middle"; c.textAlign = "left"; c.fillText(t, w - right + 18, yy) });
+    };
+    for (const p of panels) {
+      if (p.key === "y") {
+        if (showR) {
+          // the gap is the error: below r it pushes the I part up, above r it pulls it down
+          for (const [sign, col] of [[1, css.s3], [-1, css.s2]]) {
+            c.beginPath(); H.forEach((q, k) => { const v = sign * q.e > 0 ? q.y : q.r; k ? c.lineTo(X(q.t), p.Y(v)) : c.moveTo(X(q.t), p.Y(v)) });
+            for (let k = H.length - 1; k >= 0; k--) c.lineTo(X(H[k].t), p.Y(H[k].r));
+            c.closePath(); c.globalAlpha = .26; c.fillStyle = col; c.fill(); c.globalAlpha = 1;
+          }
+          line(p, q => q.r, css.fg, 1.5, [7, 5]);
+        }
+        line(p, q => q.y, css.s1, 3);
+        const ls = [[`y ${b.y} ${Q.y.toFixed(0)}`, Q.y, css.s1]];
+        if (showR) ls.push([`r wanted ${Q.r}`, Q.r, css.fg]);
+        labels(p, ls);
+        if (step.marks && step.marks.tangent && H.length > 12) {
+          const a = H[H.length - 11], ahead = WIN / 12, s = (Q.y - a.y) / (Q.t - a.t), xe = X(Q.t) + ahead / WIN * (w - left - right);
+          c.strokeStyle = css.s5; c.lineWidth = 2.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(X(Q.t), p.Y(Q.y)); c.lineTo(xe, p.Y(Q.y + ahead * s)); c.stroke(); c.setLineDash([]);
+          c.fillStyle = css.s5; c.beginPath(); c.arc(xe, p.Y(Q.y + ahead * s), 4, 0, 7); c.fill();
+        }
+      }
+      if (p.key === "u") {
+        const ls = [[`u ${b.u} ${Q.u.toFixed(0)}`, Q.u, css.s2]];
+        if (parts) {
+          line(p, q => q.P, css.s3, 2); line(p, q => q.I, css.s4, 2); ls.push(["P part", Q.P, css.s3], ["I part", Q.I, css.s4]);
+          if (L.ctrl.kind === "PID" && L.ctrl.Td > 0) { line(p, q => q.D, css.s5, 2); ls.push(["D part", Q.D, css.s5]) }
+        }
+        if (L.ctrl.kind === "P") { c.strokeStyle = css.muted; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(left, p.Y(L.ctrl.u0)); c.lineTo(w - right, p.Y(L.ctrl.u0)); c.stroke(); c.setLineDash([]); c.fillStyle = css.muted; c.font = `${fs * .8}px ${css.mono}`; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText("u₀", left + 5, p.Y(L.ctrl.u0) - 2) }
+        line(p, q => q.u, css.s2, 3); labels(p, ls);
+      }
+    }
+  }
+
+  // ---------- on the picture: a dial for y with r marked, a bar for u, and the holding game ----------
+  function drawDial(c, w, h, L, step) {
+    const P = L.process, [lo, hi] = P.y.dial, R = Math.max(30, Math.min(h * .27, 64)), cx = w - R - 44, cy = h - R - 12;
+    const ang = v => Math.PI * (0.75 + 1.5 * (Sim.clamp(v, lo, hi) - lo) / (hi - lo));
+    c.fillStyle = css.surface; c.strokeStyle = css.rule; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); c.stroke();
+    c.font = `${Math.max(8, R * .17)}px ${css.mono}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = css.muted; c.strokeStyle = css.muted; c.lineWidth = 1.5;
+    const n = 4; for (let i = 0; i <= n; i++) { const v = lo + (hi - lo) * i / n, a = ang(v); c.beginPath(); c.moveTo(cx + Math.cos(a) * R * .9, cy + Math.sin(a) * R * .9); c.lineTo(cx + Math.cos(a) * R * .98, cy + Math.sin(a) * R * .98); c.stroke(); c.fillText(Math.round(v), cx + Math.cos(a) * R * .72, cy + Math.sin(a) * R * .72) }
+    if (step.ctrls.includes("r") || step.showR) { const a = ang(L.r); c.strokeStyle = css.fg; c.lineWidth = 3; c.beginPath(); c.moveTo(cx + Math.cos(a) * R * .8, cy + Math.sin(a) * R * .8); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke() }
+    const a = ang(L.y); c.strokeStyle = css.s1; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * R * .82, cy + Math.sin(a) * R * .82); c.stroke();
+    c.fillStyle = css.fg; c.beginPath(); c.arc(cx, cy, 3.5, 0, 7); c.fill();
+    c.font = `600 ${Math.max(10, R * .27)}px ${css.mono}`; c.fillText(L.y.toFixed(0), cx, cy + R * .48);
+    c.fillStyle = css.muted; c.font = `${Math.max(8, R * .16)}px ${css.mono}`; c.fillText(P.y.unit, cx, cy + R * .72);
+    const bx = w - 28, bh = R * 2 - 16, by = cy - R; c.fillStyle = css.surface; c.strokeStyle = css.rule; c.lineWidth = 1; c.fillRect(bx, by, 16, bh); c.strokeRect(bx, by, 16, bh);
+    c.fillStyle = css.s2; const f = L.u / P.u.max; c.fillRect(bx + 1, by + bh * (1 - f), 14, bh * f);
+    c.fillStyle = css.fg; c.font = `600 ${Math.max(9, R * .18)}px ${css.mono}`; c.fillText(P.blocks.u, bx - 1, by + bh + 9);
+    if (step.hold) {
+      hold.now = Math.abs(L.e) < step.hold ? hold.now + hold.dt : 0; hold.best = Math.max(hold.best, hold.now);
+      const txt = `Held within ${step.hold} ${P.y.unit}: ${hold.now.toFixed(0)} s   best ${hold.best.toFixed(0)} s`, fs = Math.max(11, h * .055);
+      c.font = `600 ${fs}px ${css.mono}`; const tw = c.measureText(txt).width + 18;
+      c.fillStyle = hold.now > 15 ? css.s3 : css.surface; c.globalAlpha = .95; c.beginPath(); c.roundRect(w - tw - 10, 10, tw, fs * 1.8, 4); c.fill(); c.globalAlpha = 1;
+      c.fillStyle = hold.now > 15 ? "#fff" : css.fg; c.textAlign = "left"; c.fillText(txt, w - tw - 1, 10 + fs * .9);
+    }
+    c.textAlign = "left";
+  }
+  const hold = { now: 0, best: 0, dt: 0 };
+
+  // ---------- u against e: the notes' figures of the on/off and P controllers, with the loop's point on them ----------
+  function drawCurve(L) {
+    const { c, w, h } = fit($("curve")); c.clearRect(0, 0, w, h);
+    const fs = Math.max(10, Math.min(13, h / 12)), k = L.ctrl, range = 40, x0 = w / 2, l = fs, r = w - fs, t = fs * 1.4, b = h - fs * 1.6;
+    const X = e => x0 + e / range * (r - l) / 2, Y = u => b - u / 100 * (b - t), umax = 100, umin = 0;
+    c.font = `${fs * .85}px ${css.mono}`; c.fillStyle = css.muted; c.strokeStyle = css.muted; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(l, b); c.lineTo(r, b); c.moveTo(x0, t); c.lineTo(x0, b); c.stroke();
+    c.textBaseline = "top"; c.textAlign = "right"; c.fillText("e, too fast ← → too slow", r, b + 2); c.textAlign = "left"; c.fillText("u, " + L.process.blocks.u, x0 + 4, t - fs * 1.1);
+    if (k.kind === "P") {
+      const e0hi = (umax - k.u0) / k.K, e0lo = (k.u0 - umin) / k.K;
+      c.globalAlpha = .13; c.fillStyle = css.s3; c.fillRect(X(-e0lo), t, X(e0hi) - X(-e0lo), b - t); c.globalAlpha = 1;
+      c.fillStyle = css.muted; c.textAlign = "left"; c.textBaseline = "top"; c.fillText("proportional band", l, t);
+    }
+    c.beginPath(); c.strokeStyle = css.s2; c.lineWidth = 2.5;
+    const uOf = e => k.kind === "onoff" ? (e > 0 ? umax : umin) : Sim.clamp(k.u0 + k.K * e, umin, umax);
+    for (let px = l, first = true; px <= r; px += 1) { const yy = Y(uOf((px - x0) / ((r - l) / 2) * range)); first ? c.moveTo(px, yy) : c.lineTo(px, yy); first = false }
+    c.stroke();
+    c.fillStyle = css.s1; c.beginPath(); c.arc(X(Sim.clamp(L.e, -range, range)), Y(L.u), 5, 0, 7); c.fill();
+  }
+
+  // ---------- two error curves a PI controller cannot tell apart ----------
+  function drawTwin(Td) {
+    const el = $("twin"); if (!el || el.hidden) return;
+    const { c, w, h } = fit(el); c.clearRect(0, 0, w, h);
+    const fs = Math.max(10, Math.min(13, h / 12)), T = 10, n = 200;
+    // Both end at e = 1 with the same area: 1.414 T. One is falling there, the other has turned back up.
+    const left = t => { const s = t / T; return s + 8 * s ** 1.5 * (1 - s) };
+    const area0 = f => { let a = 0; for (let i = 0; i < n; i++) a += f((i + .5) / n * T) * T / n; return a };
+    const right = t => { const s = t / T; return s ** 4 + 14.57 * s * (1 - s) ** 2 };
+    const slope = (f, t) => (f(t) - f(t - 0.05)) / 0.05;
+    const pw = (w - fs * 2) / 2, draw = (f, ox, name) => {
+      const l = ox + fs * .6, r = ox + pw - fs * .4, t0 = fs * 1.5, b = h - fs * 4.6, top = 3;
+      const X = t => l + t / T * (r - l), Y = e => b - e / top * (b - t0);
+      c.beginPath(); c.moveTo(X(0), Y(0)); for (let i = 0; i <= n; i++) c.lineTo(X(i / n * T), Y(f(i / n * T))); c.lineTo(X(T), Y(0)); c.closePath(); c.globalAlpha = .28; c.fillStyle = css.s3; c.fill(); c.globalAlpha = 1;
+      c.beginPath(); for (let i = 0; i <= n; i++) { const xx = X(i / n * T), yy = Y(f(i / n * T)); i ? c.lineTo(xx, yy) : c.moveTo(xx, yy) } c.strokeStyle = css.s6; c.lineWidth = 2.5; c.stroke();
+      c.strokeStyle = css.muted; c.lineWidth = 1; c.beginPath(); c.moveTo(l, Y(0)); c.lineTo(r, Y(0)); c.moveTo(l, t0); c.lineTo(l, Y(0)); c.stroke();
+      const s = slope(f, T); c.strokeStyle = css.s5; c.lineWidth = 2; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(X(T), Y(f(T))); c.lineTo(X(T - 1.6), Y(f(T) - 1.6 * s)); c.stroke(); c.setLineDash([]);
+      c.fillStyle = css.fg; c.beginPath(); c.arc(X(T), Y(f(T)), 4, 0, 7); c.fill();
+      const K = 1, Ti = 10, Pp = K * f(T), I = K / Ti * area0(f), D = K * Td * s;
+      c.font = `${fs * .85}px ${css.mono}`; c.textAlign = "left"; c.textBaseline = "top"; c.fillStyle = css.fg; c.fillText(name, l, 0);
+      c.fillStyle = css.muted; c.fillText(`P ${Pp.toFixed(2)}  I ${I.toFixed(2)}  D ${D.toFixed(2)}`, l, b + fs * .9);
+      c.fillStyle = css.fg; c.font = `600 ${fs}px ${css.mono}`; c.fillText(`u = ${(Pp + I + D).toFixed(2)}`, l, b + fs * 2.3);
+    };
+    draw(left, 0, "e falling fast"); draw(right, pw + fs * 2, "e turning back up");
+  }
+
+  // ---------- the block diagram of the simple feedback loop ----------
+  function diagram(L) {
+    const b = L.process.blocks, ctrlName = { manual: "You", onoff: "On/off", P: "P", PI: "PI", PID: "PID" }[L.ctrl.kind];
+    $("diagram").innerHTML = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <line x1="4" y1="52" x2="72" y2="52" marker-end="url(#ah)"/><text class="sig" x="8" y="42">r</text>
+      <rect x="72" y="30" width="100" height="44"/><text x="122" y="57" text-anchor="middle">${ctrlName}</text>
+      <line x1="172" y1="52" x2="250" y2="52" marker-end="url(#ah)"/><text class="sig" x="180" y="42">u, ${b.u}</text>
+      <rect x="250" y="30" width="100" height="44"/><text x="300" y="57" text-anchor="middle">${b.process}</text>
+      <line x1="350" y1="52" x2="436" y2="52" marker-end="url(#ah)"/><text class="sig" x="356" y="42">y, ${b.y}</text>
+      <line x1="300" y1="4" x2="300" y2="28" marker-end="url(#ah)"/><text class="sig" x="308" y="16">${b.d}</text>
+      <path d="M400,52 L400,100 L122,100 L122,76" marker-end="url(#ah)"/>`;
+  }
+
+  // ---------- the key: what each symbol of this step means, in this process's words ----------
+  function key(s, P) {
+    const b = P.blocks, words = {
+      r: `setpoint, the ${b.y} you want`, y: `measurement, the ${b.y} you have`, u: `control signal, the ${b.u}`,
+      e: `control error, r − y, the shaded gap`, K: "gain", u0: "u when e is zero", PB: "the width of the shaded band in the figure, 100/K %",
+      Ti: "integral time", Td: "derivative time",
+    }, sym = { r: "r", y: "y", u: "u", e: "e", K: "K", u0: "u₀", PB: "PB", Ti: "Tᵢ", Td: "T<sub>d</sub>" };
+    $("key").innerHTML = s.key.map(k => `<span class="sym"><b>${sym[k]}</b> ${words[k]}</span>`).join("");
+  }
+
+  // ---------- the steps ----------
+  const LOOPS = {};
+  let steps = [], now = 0, L = null, running = true, lastT = null;
+  const loopFor = id => LOOPS[id] || (LOOPS[id] = Sim.loop(Plants[id](), id === "car" ? 110 : 60));
+
+  const SLIDERS = {
+    K: { label: "K", word: "gain", min: .5, max: 30, step: .5, get: k => k.K, set: (k, v, e, u) => { k.K = v; if (k.kind === "PI" || k.kind === "PID") k.I = u - v * e }, out: v => v + "" },
+    Ti: { label: "Tᵢ", word: "integral", min: 1, max: 60, step: 1, get: k => k.Ti, set: (k, v) => { k.Ti = v }, out: v => v + " s" },
+    Td: { label: "T<sub>d</sub>", word: "derivative", min: 0, max: 4, step: .1, get: k => k.Td, set: (k, v) => { k.Td = v }, out: v => v.toFixed(1) + " s" },
+    u0: { label: "u₀", word: "at e = 0", min: 0, max: 100, step: 1, get: k => k.u0, set: (k, v) => { k.u0 = v }, out: v => v + "%" },
+    uMan: { label: "u", word: "control", min: 0, max: 100, step: 1, get: k => k.uMan, set: (k, v) => { k.uMan = v }, out: v => Math.round(v) + "%" },
+  };
+  function controls(step) {
+    const box = $("ctrls"); box.innerHTML = "";
+    const add = html => { const d = document.createElement("div"); d.className = "grp"; d.innerHTML = html; box.appendChild(d); return d };
+    for (const name of step.ctrls) {
+      if (SLIDERS[name]) {
+        const s = Object.assign({}, SLIDERS[name], (step.limits || {})[name]), word = name === "uMan" ? L.process.blocks.u : s.word, d = add(`<div class="slider"><label for="s-${name}">${s.label} <small>${word}</small></label><input type="range" id="s-${name}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.get(L.ctrl)}"><output id="o-${name}"></output></div>`);
+        const inp = d.querySelector("input"), o = d.querySelector("output"), show = () => { o.textContent = s.out(+inp.value) };
+        inp.oninput = () => { s.set(L.ctrl, +inp.value, L.e, L.u); show() }; show();
+      }
+      else if (name === "r") {
+        const d = add(`<small>Setpoint r (${L.process.y.unit})</small><div class="row">${(step.setpoints).map(v => `<button class="btn" data-r="${v}">${v}</button>`).join("")}</div>`);
+        const mark = () => d.querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.r === L.r)); mark();
+        d.querySelectorAll("button").forEach(b => b.onclick = () => { L.r = +b.dataset.r; mark() });
+      }
+      else if (name === "road") {
+        const d = add(`<small>Road</small><div class="row"><button class="btn" data-g="0.05">Uphill</button><button class="btn" data-g="0">Flat</button><button class="btn" data-g="-0.05">Downhill</button><button class="btn" id="bWind">Headwind</button></div>`);
+        const mark = () => { d.querySelectorAll("[data-g]").forEach(b => b.classList.toggle("on", +b.dataset.g === L.process.grade)); $("bWind").classList.toggle("on", L.process.windOn) };
+        d.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { L.process.setGrade(+b.dataset.g); setTimeout(mark, 2500); d.querySelectorAll("[data-g]").forEach(x => x.classList.toggle("on", x === b)) });
+        $("bWind").onclick = () => { L.process.setWind(!L.process.windOn); mark() }; mark();
+      }
+      else if (name === "vehicle") {
+        const vs = L.process.vehicles, d = add(`<small>Vehicle</small><div class="row">${Object.keys(vs).map(k => `<button class="btn" data-v="${k}">${vs[k].label}</button>`).join("")}</div>`);
+        const mark = () => d.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === L.process.vehicle)); mark();
+        d.querySelectorAll("button").forEach(b => b.onclick = () => { L.process.setVehicle(b.dataset.v); mark() });
+      }
+      else if (name === "dynamics") {
+        const d = add(`<small>Process</small><div class="row"><button class="btn" data-s="0">Dynamic</button><button class="btn" data-s="1">Static</button></div>`);
+        const mark = () => d.querySelectorAll("button").forEach(b => b.classList.toggle("on", (+b.dataset.s === 1) === L.process.isStatic)); mark();
+        d.querySelectorAll("button").forEach(b => b.onclick = () => { L.process.setStatic(+b.dataset.s === 1); mark() });
+      }
+      else if (name === "food") { const d = add(`<small>Disturbance</small><div class="row"><button class="btn">Crack an egg</button></div>`); d.querySelector("button").onclick = () => L.process.addFood() }
+    }
+    add(`<div class="row"><button class="btn" id="bPause">${running ? "Pause" : "Play"}</button><button class="btn" id="bRestart">Start this step again</button></div>`);
+    $("bPause").onclick = () => { running = !running; $("bPause").textContent = running ? "Pause" : "Play" };
+    $("bRestart").onclick = () => enter(now);
+  }
+  function enter(i) {
+    now = Math.max(0, Math.min(steps.length - 1, i));
+    const s = steps[now]; L = loopFor(s.process);
+    L = LOOPS[s.process] = Sim.loop(L.process, s.y0);
+    if (L.process.setVehicle) { L.process.setVehicle(s.vehicle || "car"); L.process.setStatic(false) }
+    L.r = s.r;
+    Object.assign(L.ctrl, { K: 2, Ti: 15, Td: 0, u0: 50 }, s.set || {});
+    L.ctrl.set(s.kind, L.u, L.r - L.y);
+    if (s.kind === "manual") L.ctrl.uMan = s.uStart ?? L.u;
+    hold.now = 0;
+    const figs = $("figs"); figs.parentNode.removeChild(figs);
+    $("stepHtml").innerHTML = s.html;
+    $("stepHtml").querySelector(".task").before(figs);
+    key(s, L.process);
+    $("stepCount").textContent = `Step ${now + 1} of ${steps.length}`;
+    $("stepTitle").textContent = s.title;
+    $("strip").querySelectorAll("button").forEach((b, k) => { b.className = "stage" + (k === now ? " now" : k < now ? " done" : ""); b.setAttribute("aria-current", k === now ? "step" : "false") });
+    $("prev").disabled = now === 0; $("next").disabled = now === steps.length - 1;
+    $("curveWrap").hidden = !(s.marks && s.marks.curve); $("twin").hidden = !(s.marks && s.marks.twin);
+    $("readout").hidden = !s.readout;
+    $("stepHtml").querySelectorAll("button[data-answer]").forEach(b => b.onclick = () => { const a = b.nextElementSibling; a.hidden = !a.hidden; b.textContent = a.hidden ? "Show the answer" : "Hide the answer" });
+    controls(s); diagram(L);
+    document.querySelector(".words").scrollTop = 0;
+    try { history.replaceState(null, "", "#step-" + (now + 1)) } catch (e) { /* the frame may refuse it */ }
+  }
+  function frame(ts) {
+    if (lastT == null) lastT = ts; const dt = Math.min((ts - lastT) / 1000, .1); lastT = ts;
+    const s = steps[now], P = L.process;
+    hold.dt = 0;
+    if (running) { const n = Math.round(dt * P.time.speedup / .02); for (let i = 0; i < n; i++) L.step(.02); hold.dt = n * .02 }
+    readCss();
+    const sc = fit($("scene")); P.draw(sc.c, sc.w, sc.h, css); drawDial(sc.c, sc.w, sc.h, L, s);
+    drawPlots(L, s);
+    if (!$("curveWrap").hidden) drawCurve(L);
+    if (!$("twin").hidden) drawTwin(L.ctrl.Td);
+    if (s.readout) $("readout").innerHTML = s.readout(L);
+    requestAnimationFrame(frame);
+  }
+  function start(list) {
+    steps = list;
+    $("strip").innerHTML = steps.map((s, i) => `<button class="stage" data-i="${i}">${s.short}</button>`).join("");
+    [...$("strip").children].forEach((b, i) => b.onclick = () => enter(i));
+    $("prev").onclick = () => enter(now - 1); $("next").onclick = () => enter(now + 1);
+    document.addEventListener("keydown", ev => {
+      if (ev.target.type === "range") return;
+      if (ev.key === "ArrowRight") enter(now + 1); else if (ev.key === "ArrowLeft") enter(now - 1);
+    });
+    const m = /^#step-(\d+)$/.exec(location.hash); enter(m ? +m[1] - 1 : 0);
+    requestAnimationFrame(frame);
+  }
+  // A task: numbered actions, a question, and the answer behind a button.
+  const task = (actions, ask, answer) => `<div class="task"><ol class="do">${actions.map(a => `<li>${a}</li>`).join("")}</ol><p class="ask">${ask}</p><button class="btn small" data-answer type="button">Show the answer</button><div class="answer" hidden>${answer}</div></div>`;
+  globalThis.Explainer = { start, task };
+})();
+</script>
+<script>
+// Lecture 1's explainer: only what chapter 1 of the notes and the lecture's recording say.
+// What a step says the simulation does is held by tests/sim.test.mjs.
+(() => {
+  const { task } = Explainer;
+  const T = (n) => `T<sub>${n}</sub>`;
+  const steps = [
+    {
+      short: "You drive", title: "You are the controller", process: "car", y0: 110, r: 110, kind: "manual", ctrls: ["uMan", "road"], plots: ["y", "u"], range: [80, 140], showR: true, hold: 2, key: ["r", "y", "u"],
+      html: `<p>Automatic control makes a process behave as we want despite disturbances. Here the process is a car, and holding its speed is a job you already know.</p>
+      <p>Three signals make up the <b>simple feedback loop</b>. You want a speed, r. You read the speed you have, y. You move the pedal, u. You are the block marked You in the diagram, which turns r and y into u.</p>` +
+        task(["Drag the <b>u</b> slider up a little, then back. Watch the speed y follow it, slowly.", "Use the <b>u</b> slider to keep y on the dashed line, 110 km/h. The counter at the top of the road picture shows how many seconds you have stayed within 2 km/h. It turns green at 15 s.", "Press <b>Uphill</b> once. The car reaches the hill a moment later. Keep moving the <b>u</b> slider until the counter is green again.", "Press <b>Flat</b> and do the same. Then press <b>Headwind</b> and do the same."],
+          "Which two things did you need to know to decide on u?",
+          "The speed you have, y, and the speed you want, r. Every controller needs those same two things. The hill and the wind are disturbances. You do not need to know their size, because you see their effect on y.") +
+        `<p class="aside">You will also see u and y called input and output. The notes advise against that, since controller makers often call u the output and y the input. The industry terms in Swedish are börvärde for r and ärvärde for y.</p>`,
+    },
+    {
+      short: "Dynamics", title: "Why this is not trivial", process: "car", y0: 90, r: 90, kind: "manual", uStart: 45, ctrls: ["uMan", "dynamics", "vehicle"], plots: ["y", "u"], range: [60, 150], key: ["y", "u"],
+      html: `<p>If the process were <b>static</b>, y(t) = f(u(t)), y would depend only on u right now. You could find the right pedal once and be done. Most processes are <b>dynamic</b>: y depends on all the past values of u, written y(t) = f(u<sub>[−∞,t]</sub>).</p>` +
+        task(["Press <b>Static</b>.", "Drag <b>u</b> from 45% to 60% and watch y.", "Drag <b>u</b> back to 45%.", "Press <b>Dynamic</b>.", "Drag <b>u</b> from 45% to 60% again and watch y until it stops rising."],
+          "How does y respond in each case?",
+          "With the static process, y moves as soon as u does. With the dynamic process, y keeps changing long after u has stopped moving, so what you see now depends on what you did earlier.") +
+        task(["Press <b>Start this step again</b>.", "Press <b>Sports car</b>, then drag <b>u</b> to 60%. Note the time on the plot's axis when y passes 115 km/h.", "Press <b>Start this step again</b>.", "Press <b>Truck</b>, then drag <b>u</b> to 60%. Note the same time. It takes a while, so wait for it."],
+          "Both head for the same speed. What differs?",
+          "How quickly they get there. Different processes have different dynamics, and a controller has to be adapted to the one it controls. You do not need to know how the engine works, only how y answers u.")
+    },
+    {
+      short: "On/off", title: "The simplest controller: on/off", process: "car", y0: 110, r: 110, kind: "onoff", ctrls: ["r", "road"], setpoints: [90, 110, 130], plots: ["y", "u"], range: [70, 150], marks: { curve: true }, key: ["r", "y", "u", "e"],
+      readout: L => { const q = L.hist.filter(x => x.t > L.t - 30); return `average of y over the last 30 s: ${(q.reduce((a, x) => a + x.y, 0) / Math.max(1, q.length)).toFixed(1)} km/h`; },
+      html: `<p>Now the computer takes over. It looks at the <b>control error</b> e = r − y, the gap between the speed you want and the speed you have. In the plot the gap is shaded: green when the car is too slow, orange when it is too fast.</p>
+      <p>The on/off controller does one thing. Too slow, e &gt; 0: full gas, u = u<sub>max</sub>. Too fast, e &lt; 0: no gas, u = u<sub>min</sub>. It has no settings. The figure below shows that rule, and the dot is the car now.</p>` +
+        task(["Touch nothing for 30 s on the plot's time axis. Watch the lower plot, the pedal u, then the upper plot, the speed y."], "What does the pedal do when y is close to r, and what does that do to y?",
+          "The pedal keeps switching between its two levels, however small the error is, so y oscillates around r. The oscillation is the drawback of on/off control.") +
+        task(["Read the average under the figure.", "Press <b>130</b>. Once y has been swinging around 130 km/h for 30 s on the time axis, read the average again.", "Press <b>Uphill</b> once. Once the car is on the hill, let 30 s pass on the time axis and read it once more."], "Is y on average where you asked it to be?",
+          "Very nearly. On/off swings around the setpoint and not around some other value. The notes call this a poor way of driving, but it is good enough for a fridge or an iron: the compressor or heater switches on and off, and the temperature swings a little around the value you set. On a hill the swing is lopsided here, and the average falls a km/h or two short.")
+    },
+    {
+      short: "P", title: "Be gentle near zero: the P controller", process: "car", y0: 110, r: 110, kind: "P", set: { K: 2, u0: 50 }, ctrls: ["K", "u0", "r", "road"], setpoints: [100, 110, 130], plots: ["y", "u"], range: [80, 140], marks: { curve: true }, showR: true, key: ["e", "u", "u0", "K", "PB"],
+      readout: L => `e = ${L.e.toFixed(1)} km/h &nbsp; (u − u₀)/K = ${((L.u - L.ctrl.u0) / L.ctrl.K).toFixed(1)} km/h &nbsp; PB = ${(100 / L.ctrl.K).toFixed(0)}%`,
+      html: `<p>Full gas is sensible when the error is large. The trouble comes near zero. So inside a <b>proportional band</b>, the pedal is set in proportion to the error: <i>u = u<sub>0</sub> + K e</i>. Outside the band it is full gas or no gas, as before. The steeper the line in the figure, the higher the <b>gain</b> K.</p>` +
+        task(["Leave K at 2 and u₀ at 50%.", "Wait until y stops moving."], "The swinging has gone. Does y reach r? Read e under the figure. Is it zero, and does it equal (u − u₀)/K beside it?",
+          "No. A <b>stationary error</b> remains, because in the band e = (u − u<sub>0</sub>)/K. To hold 110 km/h the car would need a pedal of 55%, and u<sub>0</sub> gives 50%. The rest can only come from K e, so some error has to remain. Here it settles at e = 2, where K e = 4 gives a pedal of 54%, and that pedal holds 108 km/h.") +
+        task(["Drag <b>K</b> to 5 and wait until y stops moving.", "Drag <b>K</b> to 15 and wait the same way.", "Drag <b>K</b> to 30 and watch until two minutes have passed on the time axis."], "What happens to the error, and what happens to the car at K = 30?",
+          "The error shrinks as K grows, but it only reaches zero for infinite gain, and an infinite gain is the on/off controller again, oscillations included. At K = 30 you can already see this car start to swing.") +
+        task(["Press <b>Start this step again</b>.", "Drag <b>u₀</b> to 55% and wait until y stops moving. The line under the figure now says e = 0.0.", "Press <b>Uphill</b> once and wait until y stops moving again."], "Why did the error come back?",
+          "e = 0 only when u<sub>0</sub> equals the pedal needed to hold that speed, the stationary u. The hill needs a different u, so any fixed u<sub>0</sub> is right for one situation only. Setpoints work the same way: on the flat with u<sub>0</sub> = 50, r = 100 gives e = 0, because 100 km/h needs exactly 50%, and every other setpoint leaves an error. Many controllers preset u<sub>0</sub> to 50%, the middle of the range, since that makes the largest stationary error as small as it can be.")
+    },
+    {
+      short: "I", title: "Move u₀ automatically: the I part", process: "car", y0: 110, r: 110, kind: "PI", set: { K: 3, Ti: 15 }, ctrls: ["K", "Ti", "r", "road"], setpoints: [100, 110, 125], plots: ["y", "u"], range: [95, 135], marks: { parts: true }, key: ["e", "u", "K", "Ti"],
+      readout: L => `I part ${L.parts.I.toFixed(1)}% &nbsp; P part ${L.parts.P.toFixed(1)}% &nbsp; u ${L.u.toFixed(1)}%`,
+      html: `<p>You just moved u<sub>0</sub> by hand until the error went away. The <b>I part</b> does that for you. It replaces u<sub>0</sub> with a term that grows with the shaded area in the plot, the integral of the error: <i>u = K( e + (1/${T("i")}) ∫e dt )</i>. ${T("i")} is the <b>integral time</b>.</p>` +
+        task(["Press <b>Uphill</b> once. The car reaches the hill a moment later.", "Watch the green area in the upper plot and the yellow line marked I part in the lower plot, until y is back on the dashed line."], "While there is a gap between y and r, what does the I part do? When does it stop?",
+          "It keeps growing or shrinking as long as e is not zero, and it pushes u with it. It stops only at e = 0. When everything has settled, e is zero, so the P part is zero and the I part holds the whole of u.") +
+        task(["No buttons for this one. Suppose a PI loop has settled with a constant error that is not zero."], "Argue that this cannot happen. Does your argument need a model of the car?",
+          "If e is constant and not zero, the P part is constant but the I part keeps changing, so u keeps changing. If u changes, y must sooner or later change, so e is not constant after all. You used only that y responds to u, so you need no model of the process.") +
+        task([`Before you start, decide what you expect a short ${T("i")} to do. ${T("i")} divides the integral.`, "Press <b>Start this step again</b>, then <b>125</b>. Note the time on the axis when y first reaches 125 km/h, and when it stops leaving it.", `Press <b>Start this step again</b>, drag <b>${T("i")}</b> to 4 s, then press <b>125</b>. Note the same two times.`], "Was what you expected right? What did the short integral time change?",
+          `A short ${T("i")} makes the I part grow faster, so y reaches the setpoint sooner. On this car it then overshoots and swings, and takes longer to settle than with ${T("i")} = 15 s. You choose ${T("i")} to suit the process.`) +
+        `<p class="aside">With this, the P part's stationary error and the on/off controller's oscillations are both gone. The PI controller has no substantial shortcomings and is by far the most common controller in industry. In a paper mill with 2000 controllers, perhaps 1900 are PI.</p>`,
+    },
+    {
+      short: "D", title: "Look ahead: the D part", process: "car", y0: 110, r: 110, kind: "PID", set: { K: 12, Ti: 4, Td: 0 }, limits: { Td: { max: 2 }, K: { max: 20 } }, ctrls: ["Td", "K", "Ti", "r"], setpoints: [100, 110, 125], plots: ["y", "u"], range: [95, 135], marks: { parts: true, tangent: true, twin: true }, key: ["e", "u", "K", "Ti", "Td"],
+      html: `<p>A PI controller knows the error now and the errors before, but not where the error is heading. The two curves below plot the error itself, e against time. They have the same error now and the same green area behind them, so a PI controller gives them the same u. These two figures use K = 1 and T<sub>i</sub> = 10 s, whatever the sliders say. The left curve should ease off before it overshoots, and the right one should push harder.</p>
+      <p>The <b>D part</b> reacts to how fast the error is changing: <i>u = K( e + (1/${T("i")}) ∫e dt + ${T("d")} de/dt )</i>. ${T("d")} is the <b>derivative time</b>.</p>` +
+        task([`Drag <b>${T("d")}</b> from 0 up to 2 s. Watch u under the two curves.`], `At which ${T("d")} do the two values of u start to differ, and which curve gets more u?`,
+          `At ${T("d")} = 0 the two values of u are equal. As ${T("d")} grows, the falling curve gets less u, so the controller eases off, and the rising one gets more.`) +
+        task([`Press <b>Start this step again</b>, then <b>125</b>. ${T("d")} is 0. Watch for 60 s on the time axis: y keeps swinging around 125 km/h.`, `Press <b>Start this step again</b>, drag <b>${T("d")}</b> to 1 s, then press <b>125</b>. Watch for 60 s on the time axis.`], "What does the D part do here, and what does the dashed pink line on the speed plot show?",
+          "The dashed line continues y's present slope. The error's slope is the same with its sign changed, since e = r − y. The D part is proportional to the error's slope, so the controller eases off earlier. On this car, the swinging then dies out and it settles in about a quarter of a minute.") +
+        `<p class="aside">The P part looks at the present, the I part remembers the past, and the D part predicts the future. Early controllers with a D part called it pre-act.</p>`,
+    },
+    {
+      short: "The pan", title: "The same theory, another process", process: "pan", y0: 60, r: 60, kind: "PID", set: { K: 1, Ti: 30, Td: 0 }, ctrls: ["Td", "K", "Ti", "r", "food"], limits: { Td: { max: 40, step: 1 }, Ti: { min: 5, max: 120, step: 5 }, K: { max: 10 } }, setpoints: [60, 120, 180], plots: ["y", "u"], range: [20, 220], marks: { parts: true }, showR: true, key: ["r", "y", "u", "K", "Ti", "Td"],
+      html: `<p>Everything above fits this pan too. r is the temperature you want, u is the hob's setting, and y is the temperature. One theory covers them all, and only the settings change.</p>
+      <p>Heating is where the D part earns the most. A thick-bottomed pan stores a lot of heat, so its temperature can go on rising long after you turn the knob down.</p>` +
+        task(["Press <b>180</b> and watch it heat up.", "Note when the lower plot, the hob u, starts to fall, when the upper plot, the temperature y, reaches its peak, and how many °C above 180 it peaks."], "Why does the temperature overshoot?",
+          "The hob and the iron have stored heat that is still on its way to the food. Here u starts to fall about a minute after the step, and y keeps rising for about another minute, past the setpoint.") +
+        task(["Press <b>Start this step again</b>.", `Set <b>K</b> to 2, <b>${T("i")}</b> to 40 s and <b>${T("d")}</b> to 10 s.`, "Press <b>180</b> and watch until y has peaked and settled."], "A cook who hears the butter start to sizzle turns the heat down early. How does the controller now do the same?",
+          "It sees the temperature rising quickly and turns the hob down well before the setpoint. The overshoot falls from about 9 °C to about 2 °C.") +
+        task([`Tune it yourself. Press <b>60</b> and wait for y to settle. Set <b>K</b>, <b>${T("i")}</b> and <b>${T("d")}</b>, press <b>180</b>, and repeat until y rises fast and peaks less than 5 °C above 180.`, "Press <b>Crack an egg</b> and watch the temperature recover.", `Set <b>K</b> to 10, <b>${T("i")}</b> to 120 s and <b>${T("d")}</b> to 40 s, and press <b>Crack an egg</b> again. Once y is back near 180, compare how much y moves with how much u moves.`], "Is holding y steady enough to call a setting good?",
+          `No. Look at u as well as y. With settings this aggressive the hob can jump between its limits while y barely moves, because the pan is so slow that it smooths out what the controller does. It is on/off control in disguise, and the notes call that poor control action even when the average is right. Adapting K, ${T("i")} and ${T("d")} to the process, here by trying, is what tuning means. The settings that suit the pan would not suit the car.`)
+    },
+  ];
+  Explainer.start(steps);
+})();
+</script>

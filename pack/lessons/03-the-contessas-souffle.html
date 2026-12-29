@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>The Contessa's Soufflé</title>
+<link rel="stylesheet" href="font/lessons.css">
+<body>
+<script>globalThis.MODE = "student";</script>
+<script>
+// The pictures of lecture 2's explainer: the restaurant, the waiter's room and his cat, the waiter, the head
+// waiter, the diners, a lab bench with a plain arm and a motor, and the notes' cone tank. All flat shapes on a world of 960 by 540.
+// Only pictures: every angle comes from outside. The working arm is one straight piece, turning at (cx, SY).
+(() => {
+  const W = 960, H = 540, FLOOR = 452, SY = 245, AL = 130;
+  const SERIF = '"Playfair Display",Georgia,"Times New Roman",serif', SANS = '"Source Sans 3",system-ui,sans-serif';
+  const INK = "#14171b", COAT = "#1d2126", SHIRT = "#f7f4ec", SKIN = "#eec3a0", HAIR = "#241a12", GOLD = "#d4ad56", SILVER = "#c7ced4", SILVERD = "#8d969e", WINE = "#8e1d33", FIZZ = "#ecca5e", GINGER = "#d9893c";
+  const rect = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h) };
+  const poly = (c, pts, col) => { c.fillStyle = col; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill() };
+  const disc = (c, x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() };
+  const oval = (c, x, y, a, b, col, rot = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, a, b, rot, 0, 7); c.fill() };
+  const stroke = (c, col, w, pts) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke() };
+
+  // Put the world in the middle of whatever size the canvas has. Call done() after drawing.
+  function world(c, w, h, bar) {
+    const s = Math.min(w / W, h / H);
+    c.fillStyle = bar; c.fillRect(0, 0, w, h);
+    c.save(); c.translate((w - W * s) / 2, (h - H * s) / 2); c.scale(s, s);
+    c.beginPath(); c.rect(0, 0, W, H); c.clip();
+    return { s, done: () => c.restore() };
+  }
+
+  // ---------- the room ----------
+  function arch(c, x, y, w, h) { c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath() }
+  const STARS = [[58, 112], [92, 86], [150, 120], [118, 152], [172, 170], [70, 176], [790, 110], [832, 84], [880, 124], [905, 172], [846, 160], [800, 190]];
+  function windowAt(c, x, moon) {
+    const y = 66, w = 150, h = 268;
+    rect(c, x - 12, y + h + 2, w + 24, 9, "#0e2a2e");
+    c.fillStyle = "#0f1f3f"; arch(c, x, y, w, h); c.fill();
+    c.save(); arch(c, x, y, w, h); c.clip();
+    STARS.forEach(p => disc(c, p[0], p[1], 1.3, "#dfe6f5"));
+    if (moon) { disc(c, x + 62, y + 24, 14, "#f4e6b8"); disc(c, x + 57, y + 20, 12, "#0f1f3f") }
+    // the city, flat
+    const seed = [40, 62, 34, 78, 50, 66, 30];
+    seed.forEach((b, i) => { const bx = x + i * 22 - 2; rect(c, bx, y + h - b - 24, 22, b + 24, "#0a1730"); for (let j = 0; j < 3; j++) if ((i + j) % 2) rect(c, bx + 7, y + h - b - 14 + j * 15, 5, 7, "#e7c770") });
+    c.restore();
+    c.strokeStyle = GOLD; c.lineWidth = 4; arch(c, x, y, w, h); c.stroke();
+    stroke(c, GOLD, 2, [[x + w / 2, y], [x + w / 2, y + h]]); stroke(c, GOLD, 2, [[x, y + 112], [x + w, y + 112]]); stroke(c, GOLD, 2, [[x, y + 196], [x + w, y + 196]]);
+    // curtains with a tie-back
+    const drape = (dx, side) => {
+      poly(c, [[dx, 40], [dx + side * 58, 40], [dx + side * 36, 210], [dx + side * 50, 345], [dx, 345]], "#7c1e2c");
+      poly(c, [[dx, 40], [dx + side * 22, 40], [dx + side * 14, 210], [dx + side * 18, 345], [dx, 345]], "#5f1521");
+      stroke(c, GOLD, 5, [[dx, 214], [dx + side * 38, 208]]);
+    };
+    drape(x - 18, 1); drape(x + w + 18, -1);
+    rect(c, x - 28, 30, w + 56, 14, "#a98336"); disc(c, x - 30, 37, 8, GOLD); disc(c, x + w + 30, 37, 8, GOLD);
+    for (let i = 0; i < 7; i++) { c.fillStyle = "#7c1e2c"; c.beginPath(); c.arc(x - 18 + (i + .5) * (w + 36) / 7, 44, (w + 36) / 14, 0, Math.PI); c.fill() }
+  }
+  function chandelier(c, x, t, calm) {
+    const fl = calm ? 0 : .06 * Math.sin(t * 7 + x);
+    const g = c.createRadialGradient(x, 74, 6, x, 74, 190); g.addColorStop(0, `rgba(255,222,160,${.34 + fl})`); g.addColorStop(1, "rgba(255,222,160,0)");
+    c.fillStyle = g; c.fillRect(x - 190, 0, 380, 270);
+    stroke(c, "#a98336", 3, [[x, 0], [x, 56]]);
+    stroke(c, GOLD, 4, [[x - 50, 62], [x - 26, 78], [x, 82], [x + 26, 78], [x + 50, 62]]);
+    oval(c, x, 62, 8, 12, GOLD);
+    for (const dx of [-50, -25, 0, 25, 50]) {
+      const y = dx === 0 ? 60 : Math.abs(dx) === 25 ? 58 : 50;
+      rect(c, x + dx - 2, y, 4, 12, "#f4efe1"); oval(c, x + dx, y - 4, 3, 5 + fl * 12, "#ffd778");
+      poly(c, [[x + dx, 80], [x + dx - 4, 88], [x + dx, 98], [x + dx + 4, 88]], "#dff0f4");
+    }
+  }
+  function floor(c, y0) {
+    const rows = [0, 14, 32, 56, 88], vx = W / 2, top = FLOOR, tile = 60;
+    rows.slice(0, -1).forEach((r, j) => {
+      const a = top + r, b = top + rows[j + 1], ka = 1 + r / 50, kb = 1 + rows[j + 1] / 50;
+      for (let i = -13; i < 13; i++) poly(c, [[vx + i * tile * ka, a], [vx + (i + 1) * tile * ka, a], [vx + (i + 1) * tile * kb, b], [vx + i * tile * kb, b]], (i + j) % 2 ? "#ece4d3" : "#2c2926");
+    });
+    rect(c, 0, FLOOR - 3, W, 4, "#0c2225");
+  }
+  function palm(c, x) {
+    const stem = [[x, FLOOR - 40], [x + 3, 300]];
+    for (const [dx, dy] of [[-62, -6], [-46, -44], [-14, -66], [24, -60], [54, -30], [64, 8], [-56, 32], [50, 38]]) {
+      c.fillStyle = "#1f6b4f"; c.beginPath(); c.moveTo(x + 3, 300); c.quadraticCurveTo(x + dx * .5, 300 + dy * 1.2 - 20, x + dx, 300 + dy); c.quadraticCurveTo(x + dx * .4, 300 + dy * .6 + 8, x + 3, 300); c.fill();
+    }
+    stroke(c, "#4b3a22", 6, stem);
+    poly(c, [[x - 26, FLOOR - 44], [x + 26, FLOOR - 44], [x + 19, FLOOR], [x - 19, FLOOR]], "#a98336");
+    rect(c, x - 28, FLOOR - 48, 56, 7, GOLD);
+  }
+  function stage(c, t, o = {}) {
+    rect(c, 0, 0, W, H, "#1b4a50");
+    for (let x = 200; x < 770; x += 142) { c.strokeStyle = "rgba(212,173,86,.34)"; c.lineWidth = 2; c.strokeRect(x + 16, 66, 110, 270) }
+    rect(c, 0, 0, W, 10, "#a98336"); rect(c, 0, 10, W, 4, "#123439");
+    windowAt(c, 40, true); windowAt(c, 770, false);
+    chandelier(c, 300, t, o.calm); chandelier(c, 660, t, o.calm);
+    // the plaque
+    rect(c, 382, 18, 196, 40, "#0e2a2e"); c.strokeStyle = GOLD; c.lineWidth = 2; c.strokeRect(385, 21, 190, 34);
+    c.fillStyle = GOLD; c.font = `700 25px ${SERIF}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("THE RITZ", 480, 39);
+    // wainscot
+    rect(c, 0, 352, W, FLOOR - 352, "#103135"); rect(c, 0, 350, W, 4, GOLD);
+    for (let x = 12; x < W; x += 120) { c.strokeStyle = "rgba(212,173,86,.3)"; c.lineWidth = 2; c.strokeRect(x, 368, 100, 66) }
+    palm(c, 222);
+    floor(c);
+  }
+  // His room: faded wallpaper, a bare bulb, a wardrobe, and the Ritz far off through the window.
+  function home(c) {
+    rect(c, 0, 0, W, H, "#a89a6e");
+    for (let x = 0; x < W; x += 48) rect(c, x, 0, 22, FLOOR, "rgba(255,255,255,.07)");
+    oval(c, 868, 54, 96, 42, "rgba(70,60,30,.24)"); oval(c, 900, 84, 40, 26, "rgba(70,60,30,.18)");
+    const x = 56, y = 112, w = 176, h = 196;
+    rect(c, x, y, w, h, "#0f1f3f");
+    c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+    disc(c, x + 34, y + 34, 15, "#f4e6b8"); disc(c, x + 28, y + 30, 13, "#0f1f3f");
+    for (const [a, b] of [[70, 20], [104, 44], [150, 26], [16, 70], [160, 62]]) disc(c, x + a, y + b, 1.3, "#dfe6f5");
+    [[0, 58], [28, 84], [132, 70], [156, 96]].forEach(([a, b]) => rect(c, x + a, y + h - b, 30, b, "#0a1730"));
+    rect(c, x + 56, y + 104, 78, h - 104, "#1d2d4f");
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) rect(c, x + 63 + i * 14, y + 136 + j * 18, 7, 10, "#e7c770");
+    c.fillStyle = GOLD; c.font = `700 19px ${SERIF}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("RITZ", x + 95, y + 119);
+    c.restore();
+    c.strokeStyle = "#efe7d2"; c.lineWidth = 8; c.strokeRect(x, y, w, h);
+    stroke(c, "#efe7d2", 4, [[x + w / 2, y], [x + w / 2, y + h]]); stroke(c, "#efe7d2", 4, [[x, y + h / 2], [x + w, y + h / 2]]);
+    rect(c, x - 14, y + h + 4, w + 28, 9, "#d9d0b4");
+    const g = c.createRadialGradient(340, 84, 4, 340, 84, 170); g.addColorStop(0, "rgba(255,226,150,.5)"); g.addColorStop(1, "rgba(255,226,150,0)");
+    c.fillStyle = g; c.fillRect(170, 0, 340, 260);
+    stroke(c, "#2b2622", 2.5, [[340, 0], [340, 70]]); rect(c, 334, 66, 12, 9, "#55493a"); disc(c, 340, 84, 11, "#fff0bd");
+    rect(c, 574, 176, 136, FLOOR - 176, "#5a3a22"); rect(c, 566, 170, 152, 8, "#6d4a2d");
+    c.strokeStyle = "#432a18"; c.lineWidth = 3; c.strokeRect(584, 190, 54, FLOOR - 212); c.strokeRect(646, 190, 54, FLOOR - 212);
+    disc(c, 632, 320, 3.5, GOLD); disc(c, 652, 320, 3.5, GOLD);
+    rect(c, 0, FLOOR - 22, 574, 22, "#d9d0b4"); rect(c, 710, FLOOR - 22, W - 710, 22, "#d9d0b4");
+    rect(c, 0, FLOOR, W, H - FLOOR, "#6b4a2c");
+    for (const b of [12, 34, 60]) rect(c, 0, FLOOR + b, W, 2, "#523720");
+    oval(c, 480, FLOOR + 34, 230, 24, "#7c1e2c"); oval(c, 480, FLOOR + 34, 206, 18, "#94404a");
+    rect(c, 90, 392, 56, 9, "#6d4a2d"); stroke(c, "#6d4a2d", 6, [[98, 400], [90, FLOOR + 4]]); stroke(c, "#6d4a2d", 6, [[138, 400], [146, FLOOR + 4]]);
+  }
+  // The cat, sitting on y. A paw at a point reaches for it, and hooks or shoves whatever is there.
+  function cat(c, x, y, o = {}) {
+    c.strokeStyle = GINGER; c.lineWidth = 8; c.lineCap = "round"; c.beginPath(); c.moveTo(x - 16, y - 6); c.quadraticCurveTo(x - 46, y - 8, x - 38, y - 38); c.stroke();
+    oval(c, x, y - 24, 22, 25, GINGER);
+    for (const k of [-34, -24, -14]) stroke(c, "#a95f20", 3, [[x - 15, y + k], [x - 5, y + k + 2]]);
+    oval(c, x, y - 21, 10, 15, "#f3dcc0");
+    if (o.paw) stroke(c, GINGER, 9, [[x + (o.paw[0] > x ? 14 : -14), y - 34], o.paw]);
+    poly(c, [[x - 15, y - 68], [x - 15, y - 88], [x - 3, y - 74]], GINGER); poly(c, [[x + 15, y - 68], [x + 15, y - 88], [x + 3, y - 74]], GINGER);
+    disc(c, x, y - 62, 18, GINGER);
+    if (o.shock) { disc(c, x - 7, y - 65, 5, "#fff"); disc(c, x + 7, y - 65, 5, "#fff"); disc(c, x - 7, y - 65, 2, INK); disc(c, x + 7, y - 65, 2, INK) }
+    else { disc(c, x - 7, y - 64, 2.8, INK); disc(c, x + 7, y - 64, 2.8, INK); stroke(c, "#a95f20", 2, [[x - 12, y - 69], [x - 3, y - 68]]); stroke(c, "#a95f20", 2, [[x + 3, y - 68], [x + 12, y - 69]]) }
+    poly(c, [[x - 3, y - 58], [x + 3, y - 58], [x, y - 55]], "#7e2f2a");
+    for (const d of [-1, 1]) { stroke(c, "#f3dcc0", 1.2, [[x + d * 8, y - 56], [x + d * 26, y - 59]]); stroke(c, "#f3dcc0", 1.2, [[x + d * 8, y - 54], [x + d * 25, y - 51]]) }
+    if (o.paw) disc(c, o.paw[0], o.paw[1], 7, "#f3dcc0");
+  }
+  function star(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; c.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)) } c.closePath(); c.fill() }
+
+  // ---------- the table and its diners ----------
+  function table(c, t, o = {}) {
+    const x = 846, top = 362, shock = o.shock;
+    diner(c, x - 46, top, "lady", shock); diner(c, x + 50, top, "gent", shock);
+    poly(c, [[x - 92, top], [x + 92, top], [x + 108, FLOOR + 10], [x - 108, FLOOR + 10]], "#f7f4ec");
+    for (const dx of [-60, -22, 22, 60]) stroke(c, "#d9d3c4", 2, [[x + dx, top + 3], [x + dx * 1.16, FLOOR + 8]]);
+    rect(c, x - 92, top - 3, 184, 6, "#e8e2d3");
+    // a candle and two glasses
+    rect(c, x - 3, top - 40, 6, 37, "#f4efe1"); oval(c, x, top - 46, 4, 8 + (o.calm ? 0 : Math.sin(t * 9)), "#ffcf66"); rect(c, x - 10, top - 6, 20, 4, GOLD);
+    glass(c, x - 42, top - 3, .85); glass(c, x + 42, top - 3, .85);
+    oval(c, x - 70, top - 3, 15, 3, "#d7dde1"); oval(c, x + 70, top - 3, 15, 3, "#d7dde1");
+  }
+  function diner(c, x, top, who, shock) {
+    if (who === "lady") {
+      poly(c, [[x - 26, top], [x - 20, top - 60], [x + 20, top - 60], [x + 26, top]], "#2e5f8a");
+      rect(c, x - 6, top - 74, 12, 16, SKIN); oval(c, x, top - 88, 18, 21, SKIN);
+      oval(c, x, top - 104, 20, 10, "#6b3a1f");
+      // the hat, and its feather
+      oval(c, x, top - 108, 34, 6, "#7c1e2c"); poly(c, [[x - 15, top - 110], [x + 15, top - 110], [x + 11, top - 128], [x - 11, top - 128]], "#7c1e2c");
+      c.fillStyle = "#e7c770"; c.beginPath(); c.moveTo(x + 10, top - 122); c.quadraticCurveTo(x + 40, top - 150, x + 44, top - 118); c.quadraticCurveTo(x + 28, top - 126, x + 10, top - 118); c.fill();
+      for (let i = -2; i <= 2; i++) disc(c, x + i * 6, top - 62 + (2 - Math.abs(i)) * 2, 2.6, "#f7f4ec");
+    } else {
+      poly(c, [[x - 28, top], [x - 22, top - 60], [x + 22, top - 60], [x + 28, top]], COAT);
+      poly(c, [[x - 8, top - 60], [x + 8, top - 60], [x, top - 34]], SHIRT);
+      rect(c, x - 6, top - 72, 12, 14, SKIN); oval(c, x, top - 88, 19, 21, SKIN);
+      c.fillStyle = "#b9bdc0"; c.beginPath(); c.arc(x, top - 92, 19.5, Math.PI, 0); c.fill(); oval(c, x, top - 104, 9, 5, SKIN);
+      stroke(c, "#b9bdc0", 3, [[x - 10, top - 77], [x, top - 79], [x + 10, top - 77]]);
+    }
+    const ey = top - 90;
+    disc(c, x - 7, ey, shock ? 3 : 2, INK); disc(c, x + 7, ey, shock ? 3 : 2, INK);
+    if (shock) oval(c, x, top - 73, 3.5, 5, "#5a1a1a");
+    else if (who === "lady") stroke(c, "#a33", 2, [[x - 5, top - 76], [x, top - 74], [x + 5, top - 76]]);
+  }
+  // A diner on his way past, whose elbow finds the arm at the moment of the bump.
+  function passer(c, x) {
+    const y = FLOOR;
+    rect(c, x - 16, y - 96, 13, 92, "#39424d"); rect(c, x + 3, y - 96, 13, 92, "#39424d");
+    oval(c, x - 12, y - 4, 13, 5, INK); oval(c, x + 12, y - 4, 13, 5, INK);
+    poly(c, [[x - 25, y - 92], [x - 22, y - 178], [x + 22, y - 178], [x + 25, y - 92]], "#4a5866");
+    poly(c, [[x - 8, y - 178], [x + 8, y - 178], [x, y - 150]], SHIRT);
+    rect(c, x - 6, y - 192, 12, 16, SKIN); oval(c, x, y - 208, 19, 22, SKIN);
+    poly(c, [[x - 20, y - 224], [x + 20, y - 224], [x + 16, y - 244], [x - 16, y - 244]], "#2b2f35"); rect(c, x - 28, y - 226, 56, 5, "#2b2f35");
+    disc(c, x - 7, y - 210, 2, INK);
+    // he is telling a story, and his hand is up at the height of the arm
+    stroke(c, "#4a5866", 14, [[x - 18, y - 170], [x - 49, y - 256]]); disc(c, x - 50, y - 262, 8, SKIN);
+    // napkin still tucked in: he has not noticed
+    poly(c, [[x - 10, y - 172], [x + 10, y - 172], [x + 14, y - 140], [x - 14, y - 140]], "#f7f4ec");
+  }
+  function burst(c, x, y, r) { star(c, x, y, r, "#ffd34d"); star(c, x, y, r * .55, "#fff4c2") }
+
+  // ---------- the people ----------
+  function flute(c, x, y) {
+    c.save(); c.translate(x, y);
+    c.fillStyle = FIZZ; c.beginPath(); c.moveTo(-5.6, -38); c.lineTo(5.6, -38); c.quadraticCurveTo(6, -20, 0, -13); c.quadraticCurveTo(-6, -20, -5.6, -38); c.closePath(); c.fill();
+    for (const [a, b] of [[-2, -22], [2, -28], [-1, -33]]) disc(c, a, b, .9, "#fff6d0");
+    c.strokeStyle = "#eef7f9"; c.lineWidth = 1.6; c.lineCap = "round";
+    c.beginPath(); c.moveTo(-6, -46); c.quadraticCurveTo(-7.5, -18, 0, -12); c.quadraticCurveTo(7.5, -18, 6, -46); c.stroke();
+    c.beginPath(); c.moveTo(0, -12); c.lineTo(0, -2); c.moveTo(-6.5, -1); c.lineTo(6.5, -1); c.stroke();
+    c.restore();
+  }
+  function glass(c, x, y, k = 1, drink = WINE) {
+    c.save(); c.translate(x, y); c.scale(k, k);
+    c.strokeStyle = "#eef7f9"; c.lineWidth = 1.7; c.lineCap = "round";
+    c.fillStyle = drink; c.beginPath(); c.moveTo(-9, -29); c.quadraticCurveTo(-9, -16, 0, -15); c.quadraticCurveTo(9, -16, 9, -29); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(-10, -36); c.quadraticCurveTo(-11, -15, 0, -15); c.quadraticCurveTo(11, -15, 10, -36); c.stroke();
+    c.beginPath(); c.moveTo(0, -15); c.lineTo(0, -2); c.moveTo(-6, -1); c.lineTo(6, -1); c.stroke();
+    c.restore();
+  }
+  function tray(c, hx, hy, th, full) {
+    c.save(); c.translate(hx, hy); c.rotate(-(th - Math.PI));
+    if (full) { flute(c, -30, -15); flute(c, 0, -15); flute(c, 30, -15); star(c, 8, -60, 4.5, "#ffffff") }
+    oval(c, 0, -11, 52, 6, SILVER); rect(c, -52, -12, 104, 3, "#e6ebef");
+    rect(c, -6, -9, 12, 5, SILVERD);
+    c.restore();
+  }
+  function bucket(c, hx, hy) {
+    c.save(); c.translate(hx, hy + 6);
+    // the bottle behind the rim, its foil catching the light, and ice
+    c.save(); c.rotate(.2); rect(c, 3, -6, 13, 34, "#17412d"); rect(c, 5, -20, 9, 16, "#17412d"); rect(c, 4, -24, 11, 9, GOLD); c.restore();
+    poly(c, [[-14, 14], [-8, 4], [0, 12]], "#e8f6fb"); poly(c, [[-4, 14], [3, 6], [8, 14]], "#d4eef6");
+    poly(c, [[-24, 13], [24, 13], [18, 58], [-18, 58]], SILVER);
+    poly(c, [[-24, 13], [-12, 13], [-9, 58], [-18, 58]], "#e3e9ed");
+    rect(c, -26, 10, 52, 5, "#e6ebef"); rect(c, -19, 52, 38, 4, SILVERD);
+    c.strokeStyle = SILVERD; c.lineWidth = 3; c.beginPath(); c.moveTo(-25, 12); c.quadraticCurveTo(0, -30, 25, 12); c.stroke();
+    c.restore();
+  }
+  // Held out he offers the pepper. The mill is as long as the job is hopeless.
+  function mill(c, hx, hy, th) {
+    c.save(); c.translate(hx, hy); c.rotate(-(th - Math.PI / 2));
+    poly(c, [[-7, 26], [7, 26], [11, 40], [-11, 40]], "#5a2f16");
+    poly(c, [[-8, -48], [8, -48], [6, 26], [-6, 26]], "#7a4322"); rect(c, -4, -46, 3, 70, "#935a30");
+    disc(c, 0, -54, 12, "#5a2f16"); disc(c, 0, -68, 6, GOLD);
+    c.restore();
+  }
+  function waiter(c, cx, th, o = {}) {
+    const bx = cx - 36, hip = SY + 92, w = Math.min(1, o.worry || 0), head = SY - 50;
+    // legs and polished shoes
+    rect(c, bx - 21, hip, 18, FLOOR - hip - 6, INK); rect(c, bx + 3, hip, 18, FLOOR - hip - 6, INK);
+    rect(c, bx - 13, hip, 2, FLOOR - hip - 8, "#343941"); rect(c, bx + 11, hip, 2, FLOOR - hip - 8, "#343941");
+    oval(c, bx - 16, FLOOR - 4, 16, 6, "#0b0d0f"); oval(c, bx + 16, FLOOR - 4, 16, 6, "#0b0d0f"); oval(c, bx - 21, FLOOR - 6, 5, 2, "#70767d"); oval(c, bx + 11, FLOOR - 6, 5, 2, "#70767d");
+    // tails of the coat behind
+    poly(c, [[bx - 25, hip - 18], [bx - 32, hip + 44], [bx - 15, hip + 28], [bx - 6, hip - 4]], COAT);
+    // the other arm, bent behind his back, with the napkin
+    stroke(c, COAT, 17, [[bx - 25, SY + 2], [bx - 41, SY + 44], [bx - 22, SY + 66]]);
+    poly(c, [[bx - 54, SY + 34], [bx - 32, SY + 38], [bx - 35, SY + 84], [bx - 54, SY + 76]], SHIRT);
+    stroke(c, "#d9d3c4", 2, [[bx - 45, SY + 38], [bx - 47, SY + 76]]);
+    // shirt, waistcoat and coat
+    poly(c, [[bx - 27, SY - 10], [bx + 27, SY - 10], [bx + 23, hip + 2], [bx - 23, hip + 2]], COAT);
+    poly(c, [[bx - 13, SY - 10], [bx + 13, SY - 10], [bx + 11, hip - 16], [bx - 11, hip - 16]], "#7c1e2c");
+    poly(c, [[bx - 10, SY - 10], [bx + 10, SY - 10], [bx, SY + 34]], SHIRT);
+    for (const k of [44, 60, 76]) disc(c, bx, SY + k, 2.2, GOLD);
+    poly(c, [[bx, SY - 6], [bx - 13, SY - 14], [bx - 13, SY + 3]], "#111"); poly(c, [[bx, SY - 6], [bx + 13, SY - 14], [bx + 13, SY + 3]], "#111"); disc(c, bx, SY - 6, 3, "#111");
+    if (o.rosette) { disc(c, bx - 16, SY + 16, 9, "#7c1e2c"); star(c, bx - 16, SY + 16, 9, GOLD) }
+    // head
+    rect(c, bx - 8, SY - 26, 16, 18, "#dcae8a");
+    oval(c, bx, head, 23, 27, SKIN); oval(c, bx - 23, head + 2, 4, 6, "#dcae8a"); oval(c, bx + 23, head + 2, 4, 6, "#dcae8a");
+    c.fillStyle = HAIR; c.beginPath(); c.moveTo(bx - 24, head - 4); c.quadraticCurveTo(bx - 25, head - 31, bx + 1, head - 31); c.quadraticCurveTo(bx + 26, head - 30, bx + 24, head - 4); c.quadraticCurveTo(bx + 15, head - 20, bx - 4, head - 21); c.quadraticCurveTo(bx - 17, head - 19, bx - 24, head - 4); c.fill();
+    disc(c, bx - 9, head - 2, 2.6 + w * 1.6, INK); disc(c, bx + 9, head - 2, 2.6 + w * 1.6, INK);
+    stroke(c, HAIR, 2.6, [[bx - 15, head - 10 - w * 4 + w * 2], [bx - 4, head - 11 - w * 1]]); stroke(c, HAIR, 2.6, [[bx + 4, head - 11 - w * 1], [bx + 15, head - 10 - w * 4 + w * 2]]);
+    // the moustache, and what his mouth makes of the tray
+    c.fillStyle = HAIR; c.beginPath(); c.moveTo(bx, head + 10); c.quadraticCurveTo(bx - 8, head + 7, bx - 17, head + 13 - w * 3); c.quadraticCurveTo(bx - 8, head + 16, bx, head + 13); c.quadraticCurveTo(bx + 8, head + 16, bx + 17, head + 13 - w * 3); c.quadraticCurveTo(bx + 8, head + 7, bx, head + 10); c.fill();
+    if (o.smile) { c.strokeStyle = "#7e2f2a"; c.lineWidth = 2.4; c.beginPath(); c.arc(bx, head + 13, 8, .25, Math.PI - .25); c.stroke() }
+    else if (w > .5) oval(c, bx, head + 20, 4, 3 + 3 * w, "#5a1a1a");
+    if (w > .7) poly(c, [[bx + 22, head - 16], [bx + 18, head - 8], [bx + 22, head - 4], [bx + 26, head - 8]], "#a8dcf0");
+    // the working arm: one straight piece from the shoulder
+    const dx = Math.sin(th), dy = Math.cos(th), at = l => [cx + l * dx, SY + l * dy];
+    const hand = at(AL);
+    if (o.item === "tray") tray(c, hand[0], hand[1], th, !o.spilled);
+    if (o.item === "bucket") bucket(c, hand[0], hand[1]);
+    if (o.item === "mill") mill(c, hand[0], hand[1], th);
+    stroke(c, COAT, 22, [[cx, SY], at(AL - 26)]);
+    c.lineCap = "butt"; c.strokeStyle = SHIRT; c.lineWidth = 19; c.beginPath(); c.moveTo(...at(AL - 26)); c.lineTo(...at(AL - 12)); c.stroke();
+    disc(c, hand[0], hand[1], 11, "#ffffff");
+    disc(c, cx, SY, 14, "#2a2f36");
+    if (o.tag) { c.fillStyle = o.tagCol || "#fff"; c.font = `700 34px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(o.tag, bx, head - 52) }
+  }
+  function headWaiter(c, x, mood = "neutral") {
+    const y = FLOOR, head = 142;
+    rect(c, x - 20, 330, 18, y - 330 - 6, INK); rect(c, x + 2, 330, 18, y - 330 - 6, INK);
+    oval(c, x - 15, y - 4, 16, 6, "#0b0d0f"); oval(c, x + 15, y - 4, 16, 6, "#0b0d0f");
+    poly(c, [[x - 30, 200], [x + 30, 200], [x + 26, 340], [x + 14, 382], [x - 14, 382], [x - 26, 340]], COAT);
+    poly(c, [[x - 14, 192], [x + 14, 192], [x + 12, 300], [x - 12, 300]], SHIRT);
+    poly(c, [[x, 196], [x - 15, 188], [x - 15, 205]], SHIRT); poly(c, [[x, 196], [x + 15, 188], [x + 15, 205]], SHIRT);
+    stroke(c, "#d9d3c4", 1.5, [[x - 15, 188], [x - 15, 205], [x, 196], [x + 15, 205], [x + 15, 188], [x, 196], [x - 15, 188]]);
+    for (const k of [230, 254, 278]) disc(c, x, k, 2.4, INK);
+    // the arm with the clipboard
+    stroke(c, COAT, 18, [[x + 29, 206], [x + 42, 262], [x + 22, 286]]);
+    c.save(); c.translate(x + 14, 276); c.rotate(-.12); rect(c, -28, -36, 56, 70, "#7a4d29"); rect(c, -23, -29, 46, 58, "#fbf8ef"); rect(c, -9, -40, 18, 8, SILVER);
+    for (let i = 0; i < 4; i++) rect(c, -18, -21 + i * 12, 36, 2.2, "#9aa0a6");
+    c.restore(); disc(c, x + 26, 290, 7, SKIN);
+    // other arm behind
+    stroke(c, COAT, 18, [[x - 29, 206], [x - 38, 268], [x - 24, 300]]);
+    // head, silver hair, a monocle
+    rect(c, x - 8, 170, 16, 24, "#dcae8a"); oval(c, x, head, 25, 31, SKIN);
+    c.fillStyle = "#c3c8cc"; c.beginPath(); c.arc(x, head - 8, 26, Math.PI, 0); c.quadraticCurveTo(x + 8, head - 22, x - 25, head - 2); c.fill();
+    disc(c, x - 10, head - 4, 2.6, INK); disc(c, x + 10, head - 4, 2.6, INK);
+    c.strokeStyle = GOLD; c.lineWidth = 2; c.beginPath(); c.arc(x + 10, head - 4, 8.5, 0, 7); c.stroke(); stroke(c, GOLD, 1.3, [[x + 18, head - 2], [x + 28, head + 34]]);
+    const lb = mood === "frown" ? 2 : mood === "pleased" ? -5 : 0, rb = mood === "frown" ? 2 : mood === "pleased" ? -5 : -7;
+    stroke(c, "#8d9398", 3, [[x - 18, head - 12 + (mood === "frown" ? -3 : 0)], [x - 5, head - 13 + lb]]); stroke(c, "#8d9398", 3, [[x + 5, head - 13 + rb], [x + 18, head - 12 + rb + (mood === "frown" ? -3 : 0)]]);
+    stroke(c, "#8d9398", 3, [[x - 12, head + 12], [x, head + 10], [x + 12, head + 12]]);
+    c.strokeStyle = "#7e2f2a"; c.lineWidth = 2.4; c.beginPath();
+    if (mood === "pleased") c.arc(x, head + 13, 8, .3, Math.PI - .3); else if (mood === "frown") c.arc(x, head + 26, 8, Math.PI + .4, -.4); else { c.moveTo(x - 6, head + 19); c.lineTo(x + 6, head + 19) } c.stroke();
+    if (mood === "shock") oval(c, x, head + 20, 5, 7, "#5a1a1a");
+  }
+  // A speech balloon whose tail points at (px, py). Lines wrap at the width w.
+  function speech(c, x, y, w, text, px, py) {
+    c.font = `600 20px ${SANS}`; c.textAlign = "left"; c.textBaseline = "top";
+    const lines = []; let line = "";
+    for (const word of text.split(" ")) { const t = line ? line + " " + word : word; if (c.measureText(t).width > w - 28) { lines.push(line); line = word } else line = t }
+    lines.push(line);
+    const h = lines.length * 25 + 22;
+    poly(c, [[x + 22, y + h - 2], [x + 58, y + h - 2], [px, py]], "#fbf8ef");
+    c.fillStyle = "#fbf8ef"; c.beginPath(); c.roundRect(x, y, w, h, 14); c.fill();
+    c.fillStyle = INK; lines.forEach((l, i) => c.fillText(l, x + 14, y + 12 + i * 25));
+  }
+  // The notice on an easel, for the opening.
+  function easel(c, x) {
+    stroke(c, "#5a3a1f", 6, [[x - 44, FLOOR], [x - 14, 236]]); stroke(c, "#5a3a1f", 6, [[x + 44, FLOOR], [x + 14, 236]]); stroke(c, "#5a3a1f", 5, [[x, 230], [x, FLOOR - 16]]);
+    rect(c, x - 62, 232, 124, 128, "#f7f4ec"); c.strokeStyle = GOLD; c.lineWidth = 3; c.strokeRect(x - 57, 237, 114, 118);
+    c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 19px ${SERIF}`; c.fillText("WAITER", x, 268); c.fillText("WANTED", x, 292); c.font = `15px ${SERIF}`; c.fillText("steady arm", x, 318); c.fillText("essential", x, 336);
+  }
+
+  // ---------- the glasses, once the tray tips too far ----------
+  function Spill() {
+    const s = { on: false, gl: [], sh: [], pool: 0, landed: false };
+    s.trigger = (cx, th) => {
+      if (s.on) return; s.on = true;
+      const hx = cx + AL * Math.sin(th), hy = SY + AL * Math.cos(th), tilt = -(th - Math.PI), co = Math.cos(tilt), si = Math.sin(tilt);
+      [-30, 0, 30].forEach(d => s.gl.push({ x: hx + d * co + 15 * si, y: hy + d * si - 15 * co, vx: si * 170 + d * 2, vy: -70, r: tilt, w: (d || 12) * .12, dead: false }));
+    };
+    s.step = h => {
+      if (!s.on) return;
+      s.gl.forEach(g => {
+        if (g.dead) return; g.vy += 900 * h; g.x += g.vx * h; g.y += g.vy * h; g.r += g.w * h;
+        if (g.y > FLOOR + 6) { g.dead = true; s.landed = true; s.px = s.px === undefined ? g.x : s.px; for (let i = 0; i < 11; i++) s.sh.push({ x: g.x, y: FLOOR + 6, vx: 300 * (i / 10 - .5) + g.vx * .2, vy: -110 - 150 * ((i * 7) % 11) / 11, l: 1.4, fizz: i % 3 === 0 }) }
+      });
+      s.sh.forEach(q => { q.vy += 900 * h; q.x += q.vx * h; q.y = Math.min(FLOOR + 22, q.y + q.vy * h); if (q.y >= FLOOR + 22) { q.vx *= .7; q.vy = 0 } q.l -= h * .25 });
+      if (s.landed) s.pool = Math.min(1, s.pool + h * 1.1);
+    };
+    s.draw = c => {
+      if (s.pool > 0) oval(c, s.px, FLOOR + 24, 60 * s.pool, 9 * s.pool, FIZZ);
+      s.gl.forEach(g => { if (g.dead) return; c.save(); c.translate(g.x, g.y); c.rotate(g.r); flute(c, 0, 0); c.restore() });
+      s.sh.forEach(q => { if (q.l <= 0) return; c.globalAlpha = Math.min(1, q.l); poly(c, [[q.x, q.y], [q.x + 6, q.y + 1], [q.x + 2, q.y + 6]], q.fizz ? FIZZ : "#e6f4f8"); c.globalAlpha = 1 });
+    };
+    return s;
+  }
+
+  // ---------- the plain arm ----------
+  function lab(c, css) {
+    rect(c, 0, 0, W, H, css.surface);
+    c.strokeStyle = css.grid; c.lineWidth = 1; c.beginPath();
+    for (let x = 40; x < W; x += 40) { c.moveTo(x, 0); c.lineTo(x, H) } for (let y = 20; y < H; y += 40) { c.moveTo(0, y); c.lineTo(W, y) } c.stroke();
+    rect(c, 0, FLOOR, W, H - FLOOR, css.rule);
+  }
+  function torqueArc(c, cx, u, col) {
+    if (Math.abs(u) < .02) return;
+    const a = Math.min(2.6, Math.abs(u) * .45 + .5), R = 42, dir = u > 0 ? -1 : 1, st = -Math.PI / 2;
+    const e = st + dir * a, n = e + dir * Math.PI / 2;
+    c.strokeStyle = col; c.lineWidth = 6; c.lineCap = "round"; c.beginPath(); c.arc(cx, SY, R, st, e, dir < 0); c.stroke();
+    c.fillStyle = col; c.beginPath(); const ex = cx + R * Math.cos(e), ey = SY + R * Math.sin(e); c.moveTo(ex + 15 * Math.cos(n), ey + 15 * Math.sin(n)); c.lineTo(ex + 11 * Math.cos(n + 2.3), ey + 11 * Math.sin(n + 2.3)); c.lineTo(ex + 11 * Math.cos(n - 2.3), ey + 11 * Math.sin(n - 2.3)); c.closePath(); c.fill();
+  }
+  function plainArm(c, cx, th, o, css) {
+    const col = o.col || css.fg;
+    stroke(c, css.muted, 8, [[cx, SY], [cx, FLOOR]]); stroke(c, css.muted, 8, [[cx - 62, FLOOR], [cx + 62, FLOOR]]);
+    const tip = [cx + (AL + 18) * Math.sin(th), SY + (AL + 18) * Math.cos(th)];
+    stroke(c, col, 12, [[cx, SY], tip]); disc(c, tip[0], tip[1], 22, col);
+    disc(c, cx, SY, 25, css.surface); c.strokeStyle = col; c.lineWidth = 6; c.beginPath(); c.arc(cx, SY, 25, 0, 7); c.stroke();
+    c.fillStyle = col; c.font = `700 24px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("M", cx, SY + 1);
+    torqueArc(c, cx, o.u || 0, css.s2);
+    if (o.tag) { c.fillStyle = o.tagCol || col; c.font = `700 34px ${SANS}`; c.fillText(o.tag, cx, 60) }
+  }
+  function ghost(c, cx, th, col) {
+    const L = AL + 12, x = cx + L * Math.sin(th), y = SY + L * Math.cos(th);
+    c.save(); c.setLineDash([14, 11]); c.strokeStyle = col; c.lineWidth = 6; c.lineCap = "butt"; c.beginPath(); c.moveTo(cx, SY); c.lineTo(x, y); c.stroke(); c.setLineDash([]); c.lineWidth = 5; c.beginPath(); c.arc(x, y, 16, 0, 7); c.stroke(); c.restore();
+  }
+
+  // ---------- the notes' cone tank against the cylinder of the width at x0 ----------
+  function tank(c, hTrue, hLin, css, plain, labels) {
+    const fg = plain ? css.fg : INK, base = plain ? 438 : 410, k = 100, cone = 290, cyl = 690, top = 3.5;
+    if (!plain) { rect(c, 0, 0, W, H, "#a89a6e"); for (let x = 0; x < W; x += 48) rect(c, x, 0, 22, H, "rgba(255,255,255,.07)"); rect(c, 0, base + 58, W, H - base - 58, "#6d4a2d"); rect(c, 0, base + 58, W, 5, "#523720"); stroke(c, fg, 5, [[cone, base], [cone, base + 52]]); stroke(c, fg, 6, [[cone - 42, base + 54], [cone + 42, base + 54]]); stroke(c, fg, 3, [[cyl, base], [cyl, base + 52]]); stroke(c, fg, 3, [[cyl - 42, base + 54], [cyl + 42, base + 54]]) } else lab(c, css);
+    const water = plain ? css.s1 : FIZZ, level = h => Math.min(h, top);
+    const fill = (pts, col) => { c.globalAlpha = .75; poly(c, pts, col); c.globalAlpha = 1 };
+    const hT = level(hTrue), hL = level(hLin);
+    fill([[cone, base], [cone - hT * k / 2, base - hT * k], [cone + hT * k / 2, base - hT * k]], water);
+    stroke(c, fg, 5, [[cone - top * k / 2, base - top * k], [cone, base], [cone + top * k / 2, base - top * k]]);
+    fill([[cyl - k / 2, base], [cyl - k / 2, base - hL * k], [cyl + k / 2, base - hL * k], [cyl + k / 2, base]], water);
+    if (!plain) stroke(c, "#b5352f", 6, [[cone + 96, base - top * k - 34], [cone + 3, base - 8]]);
+    c.save(); c.setLineDash([14, 11]); stroke(c, fg, 5, [[cyl - k / 2, base - top * k], [cyl - k / 2, base], [cyl + k / 2, base], [cyl + k / 2, base - top * k]]); c.restore();
+    // the level x0, where the two have the same width
+    c.save(); c.setLineDash([5, 6]); stroke(c, fg, 2, [[cone - 130, base - k], [cyl + 110, base - k]]); c.restore();
+    c.fillStyle = fg; c.font = `600 26px ${SANS}`; c.textAlign = "center"; c.textBaseline = "alphabetic";
+    const ly = plain ? 72 : 46; c.fillText(labels[0], cone - 40, ly); c.fillText(labels[1], cyl, ly);
+    c.font = `600 24px ${SANS}`; c.fillText("x₀", (cone + cyl) / 2, base - k - 10);
+  }
+
+  globalThis.Ritz = { W, H, FLOOR, SY, AL, world, stage, home, cat, speech, table, passer, burst, waiter, headWaiter, easel, Spill, lab, plainArm, torqueArc, ghost, tank, star };
+})();
+</script>
+<script>
+// The soufflé lift of lecture 3, as a model and nothing else. y is the car's height: 0 the kitchen, 1 her hatch,
+// and the roof a little above. y'' + b y' + c y = F. b is the honey on the wheels less her motor, which helps the
+// car along. c is the cords less her chain, whose pull grows the higher the car goes. F is the flour in the basket
+// over the top wheel, pulling up for good. Pulling the pin is the unit step, so G(s) = F / (s^2 + b s + c).
+(() => {
+  const MOTOR = .4, CHAIN = 4, ROOF = 1.3, DT = .002, EVERY = 10;
+  const LIMIT = { hatch: .04, overshoot: .1, late: 5, gone: 8, fast: .8 };
+  const coef = ({ honey, cords, flour }) => ({ b: honey - MOTOR, c: cords - CHAIN, F: flour });
+  function poles({ b, c }) {
+    const d = b * b - 4 * c;
+    if (d >= 0) { const s = Math.sqrt(d); return [[(-b + s) / 2, 0], [(-b - s) / 2, 0]] }
+    const s = Math.sqrt(-d) / 2; return [[-b / 2, s], [-b / 2, -s]];
+  }
+  // The trapezoid rule, so an impulse keeps its area in thick honey. A kick starts from rest at height 0.5, a pin
+  // from the kitchen, and a run stops when the car hits the roof, or for a pin the kitchen floor.
+  function steps(b, c, f, v0, map, T, floor) {
+    const out = []; let y = 0, v = v0; const d = 1 + b * DT / 2 + c * DT * DT / 4;
+    for (let i = 0, n = Math.round(T / DT); i <= n; i++) {
+      const h = map(y);
+      if (i % EVERY === 0) out.push({ t: i * DT, y: h, v: map(v) - map(0) });
+      if (h >= ROOF) { out.crash = i * DT; out.push({ t: i * DT, y: ROOF, v: map(v) - map(0) }); break }
+      if (floor && h < -.02) { out.floor = i * DT; break }
+      const v1 = (v * (1 - b * DT / 2 - c * DT * DT / 4) + DT * (f - c * y)) / d; y += (v + v1) / 2 * DT; v = v1;
+    }
+    return out;
+  }
+  function run(m, kind, T = 16) {
+    const { b, c, F } = coef(m);
+    return kind === "kick" ? steps(b, c, 0, 1, y => .5 + .25 * y, T) : steps(b, c, F, 0, y => y, T, true);
+  }
+  // The impulse response of G(s) at its full size, for the curve whose area the step response is.
+  function tap(m, T = 16) { const { b, c, F } = coef(m); return steps(b, c, 0, F, y => y, T) }
+  function read(m) {
+    const k = coef(m), p = poles(k), real = p[0][1] === 0, stable = k.b > 0 && k.c > 0, K = k.F / k.c, tr = run(m, "pin", 40);
+    const steepest = Math.max(...tr.map(q => Math.abs(q.v))), peak = Math.max(...tr.map(q => q.y));
+    const slow = real && stable ? -1 / p[0][0] : null;
+    return { ...k, p, real, stable, K, steepest, peak, crash: tr.crash, floor: tr.floor, T: slow, T2: slow ? -1 / p[1][0] : null, w0: k.c > 0 ? Math.sqrt(k.c) : null, z: k.c > 0 ? k.b / (2 * Math.sqrt(k.c)) : null };
+  }
+  // She takes the soufflé as soon as the car has settled at her hatch, if that is within LIMIT.late. Returns when, or null.
+  function takeAt(m) {
+    const r = read(m); if (!r.stable || r.crash !== undefined || r.floor !== undefined || Math.abs(r.K - 1) > LIMIT.hatch) return null;
+    let settled = 0; for (const q of run(m, "pin", 40)) if (Math.abs(q.y - 1) > .05) settled = q.t;
+    return settled <= LIMIT.late ? settled : null;
+  }
+  // How the soufflé fails on a run and when, or null. It moves too fast or overshoots where it settles, and otherwise,
+  // unless she takes it in time, it collapses at LIMIT.gone: "late" if it does reach the hatch, "missed" if it never will.
+  function fate(m) {
+    const r = read(m); if (r.crash !== undefined || r.floor !== undefined) return null;
+    const tr = run(m, "pin", 40), take = takeAt(m), fast = tr.find(q => Math.abs(q.v) > LIMIT.fast), over = r.stable && r.K > 0 ? tr.find(q => q.y > r.K * (1 + LIMIT.overshoot)) : null;
+    const early = [fast && { t: fast.t, why: "fast" }, over && { t: over.t, why: "over" }].filter(Boolean).sort((a, b) => a.t - b.t)[0];
+    if (early && (take === null || early.t <= take)) return early;
+    if (take !== null) return null;
+    return { t: LIMIT.gone, why: r.stable && Math.abs(r.K - 1) <= LIMIT.hatch ? "late" : "missed" };
+  }
+  const collapseAt = m => { const f = fate(m); return f ? f.t : null };
+  // What she says on a run, from the run alone.
+  function judge(m) {
+    const r = read(m);
+    if (r.crash !== undefined) return { ok: false, word: "Through my ceiling." };
+    if (r.floor !== undefined || !r.stable || r.K < 1 - LIMIT.hatch) return { ok: false, word: "Where is my soufflé?" };
+    if (r.K > 1 + LIMIT.hatch) return { ok: false, word: "Too high. I cannot reach it." };
+    if (collapseAt(m) !== null) return { ok: false, word: "It has collapsed." };
+    return { ok: true, word: "Adequate." };
+  }
+  globalThis.Lift = { DT, EVERY, ROOF, LIMIT, MOTOR, CHAIN, coef, poles, run, tap, read, takeAt, fate, collapseAt, judge };
+})();
+</script>
+<script>
+// The pictures of lecture 3's explainer: the cutaway hotel, the dumbwaiter and what it carries, the chalkboard
+// the car draws on, and the brass instruments. World 960 by 540, as Ritz. Only pictures and small effects:
+// every height comes from Lift's runs, passed in.
+(() => {
+  const SERIF = '"Playfair Display",Georgia,serif', SANS = '"Source Sans 3",system-ui,sans-serif';
+  const NIGHT = "#0e2a2e", WALL = "#163a3f", WALL2 = "#1d474c", BRASS = "#d4ad56", BRASS2 = "#8d6f2f", INK = "#0b1416", CHALK = "#f4f1e6", AMBER = "#ffcf6b", ROSE = "#ff9d85", PAPER = "#f8f2e0";
+  const SX = 182, SW = 84, CH = 36, ROOFY = 1.3, Y = y => 470 - 250 * y;           // the shaft, and height to world
+  const BX0 = 356, BX1 = 708;                                 // the board's time axis
+  const rect = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h) };
+  const line = (c, col, w, pts, dash) => { c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash || []); c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); c.setLineDash([]) };
+  const text = (c, s, x, y, font, col, al = "center") => { c.font = font; c.fillStyle = col; c.textAlign = al; c.textBaseline = "middle"; c.fillText(s, x, y) };
+  const disc = (c, x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() };
+
+  // ---------- particles: dust, sparks, flour, honey ----------
+  const P = [];
+  const spawn = (n, f) => { for (let i = 0; i < n; i++) P.push(Object.assign({ age: 0, life: 1.2, g: 200, r: 2, col: "#ddd" }, f(i))) };
+  const clear = () => { P.length = 0 };
+  function stepParticles(c, dt) {
+    for (let i = P.length - 1; i >= 0; i--) {
+      const p = P[i]; p.age += dt; if (p.age > p.life) { P.splice(i, 1); continue }
+      p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      c.globalAlpha = Math.max(0, 1 - p.age / p.life);
+      if (p.word) text(c, p.word, p.x, p.y, p.font || `600 18px ${SERIF}`, p.col);
+      else if (p.tri) { c.fillStyle = p.col; c.beginPath(); c.moveTo(p.x, p.y - p.r); c.lineTo(p.x + p.r, p.y + p.r); c.lineTo(p.x - p.r, p.y + p.r); c.fill() }
+      else disc(c, p.x, p.y, p.r, p.col);
+      c.globalAlpha = 1;
+    }
+  }
+  const dust = (x, y, n = 60) => spawn(n, () => ({ x: x + (Math.random() - .5) * SW, y, vx: (Math.random() - .5) * 170, vy: -40 + Math.random() * 90, g: 170, r: 1.2 + Math.random() * 3, life: .9 + Math.random() * .9, col: Math.random() < .5 ? "#d8d2c2" : "#9fa29a" }));
+  const stars = (x, y, n = 18, col = AMBER) => spawn(n, i => { const a = i / n * 6.3; return { x, y, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, g: 90, r: 2.4, life: .6, col } });
+  const comic = (x, y, word, col = AMBER) => spawn(1, () => ({ x, y, vx: 0, vy: -24, g: 0, life: .9, col, word, font: `900 italic 30px ${SERIF}` }));
+
+  // ---------- the hotel ----------
+  const STAR = [[24, 18], [70, 30], [118, 12], [248, 22], [288, 34], [210, 10]];
+  function hotel(c, now, o) {
+    rect(c, 0, 0, 312, 540, NIGHT);
+    STAR.forEach(([x, y], i) => disc(c, x, y, 1.1 + .5 * Math.sin(now * 2 + i), "#f0e9c8"));
+    rect(c, 8, 42, 296, 498, WALL);
+    // storeys, with lit rooms
+    const storeys = [0, 1 / 3, 2 / 3, 1];
+    for (let i = 0; i < 3; i++) {
+      const top = Y(storeys[i + 1]), h = Y(storeys[i]) - top;
+      for (const x of [20, 240]) {
+        rect(c, x, top + 16, 52, h - 34, i === 0 ? "#2b2a22" : "#203d42");
+        c.globalAlpha = .55 + .15 * Math.sin(now * .7 + i + x); rect(c, x + 5, top + 21, 42, h - 44, i === 0 ? "#c0763a" : "#e7c777"); c.globalAlpha = 1;
+        rect(c, x + 25, top + 21, 2, h - 44, WALL);
+      }
+      line(c, BRASS2, 2, [[8, top], [304, top]]);
+    }
+    line(c, BRASS2, 3, [[8, Y(0)], [304, Y(0)]]);
+    // the kitchen at the bottom, with the shelf of what went wrong
+    rect(c, 8, Y(0) + 1, 296, 70, "#1b2f2c");
+    text(c, "KITCHEN", 248, Y(0) + 7, `700 10px ${SANS}`, "#9aa9a0");
+    // the penthouse on top
+    const py = Y(1);
+    rect(c, 8, 42, 296, py - 42, "#27323f");
+    rect(c, 8, 42, 296, 6, BRASS2);
+    rect(c, 24, 66, 44, 74, "#0b1a33"); disc(c, 46, 88, 11, "#f3e7b5"); disc(c, 41, 85, 10, "#0b1a33"); line(c, BRASS2, 2, [[24, 66], [68, 66], [68, 140], [24, 140], [24, 66]]);
+    text(c, "PENTHOUSE", 74, py - 10, `700 10px ${SANS}`, "#a9b4bf");
+    // the chandelier, which feels every swing
+    const sw = (o.rattle || 0) * Math.sin(now * 19) * 12, cx = 100 + sw * .5, cy = 86;
+    line(c, BRASS2, 2, [[100, 48], [cx, cy - 10]]);
+    line(c, BRASS, 3, [[cx - 20, cy], [cx + 20, cy]]);
+    for (let i = -2; i <= 2; i++) { line(c, "#e9f3ff", 1.6, [[cx + i * 10, cy], [cx + i * 10 + sw * .3, cy + 12 - Math.abs(i)]]); disc(c, cx + i * 10 + sw * .3, cy + 13 - Math.abs(i), 2, "#ffe9ae") }
+  }
+
+  // ---------- her shadow, and her hand ----------
+  // x where she stands, mood: "pace", "watch", "cross", "glad", "shock"
+  function contessa(c, now, x, mood) {
+    const py = Y(1), hop = mood === "glad" ? Math.abs(Math.sin(now * 7)) * 6 : mood === "shock" ? Math.abs(Math.sin(now * 16)) * 4 : mood === "pace" ? Math.abs(Math.sin(now * 2.6)) * 1.5 : 0;
+    c.save(); c.globalAlpha = .46; c.translate(x, py - hop); c.fillStyle = c.strokeStyle = "#04090c";
+    c.beginPath(); c.ellipse(0, -66, 9, 11, 0, 0, 7); c.fill(); c.beginPath(); c.arc(-1, -79, 6, 0, 7); c.fill();                 // head and her bun
+    c.beginPath(); c.moveTo(-6, -54); c.lineTo(6, -54); c.lineTo(9, -30); c.quadraticCurveTo(22, -8, 24, 0); c.lineTo(-24, 0); c.quadraticCurveTo(-22, -8, -9, -30); c.fill(); // the gown
+    c.lineWidth = 3.4; c.lineCap = "round"; c.beginPath();
+    if (mood === "glad") { c.moveTo(7, -50); c.lineTo(20, -74); c.moveTo(-7, -50); c.lineTo(-20, -74) }
+    else if (mood === "shock") { c.moveTo(7, -50); c.lineTo(16, -68); c.lineTo(8, -74); c.moveTo(-7, -50); c.lineTo(-16, -68); c.lineTo(-8, -74) }
+    else if (mood === "cross") { c.moveTo(7, -50); c.lineTo(22, -44 + Math.sin(now * 14) * 8); c.moveTo(-7, -50); c.lineTo(-12, -36) }
+    else if (mood === "watch") { c.moveTo(7, -50); c.lineTo(20, -60); c.moveTo(-7, -50); c.lineTo(-12, -36) }   // the lorgnette up
+    else { c.moveTo(7, -50); c.lineTo(11, -35); c.moveTo(-7, -50); c.lineTo(-11, -35) }
+    c.stroke();
+    if (mood === "watch") { c.beginPath(); c.arc(22, -64, 3.4, 0, 7); c.stroke() }
+    c.restore();
+  }
+  // her gloved hand comes through the hatch, the only part of her anyone has seen. reach 0 to 1.
+  function hand(c, reach, cy) {
+    const x0 = 118, x1 = SX - 8, x = x0 + (x1 - x0) * reach, y = cy - CH - 22;
+    line(c, "#efe9d8", 7, [[x0, y], [x, y]]); disc(c, x, y, 6, "#ffffff"); line(c, "#ffffff", 2.4, [[x, y], [x + 8, y + 5]]); line(c, "#ffffff", 2.4, [[x, y], [x + 8, y - 3]]);
+  }
+
+  // ---------- the kitchen's stores ----------
+  function stores(c, used) {
+    const f = Y(0) + 66;   // the kitchen floor
+    // the drainpipe the cat runs up
+    rect(c, 275, BEAM - 6, 6, f - BEAM + 6, "#4b5a5c"); for (let py = BEAM + 30; py < f; py += 70) rect(c, 273, py, 10, 3, "#2c3739");
+    // cords on their hook
+    line(c, BRASS2, 2.5, [[72, f - 58], [104, f - 58]]);
+    CORDCOL.forEach((col, i) => { c.strokeStyle = col; c.lineWidth = 2.6; c.beginPath(); c.ellipse(78 + i * 10, f - 44, 5, 13, .12, 0, 7); c.stroke() });
+    text(c, "CORDS", 88, f - 22, `700 8px ${SANS}`, "#9aa9a0");
+    // the honey barrel, with its ladle and a drip
+    rect(c, 234, f - 40, 28, 40, "#7a4a1e"); rect(c, 232, f - 42, 32, 4, "#4c2e12"); rect(c, 232, f - 22, 32, 3, "#4c2e12"); rect(c, 232, f - 4, 32, 3, "#4c2e12");
+    c.fillStyle = "#e7a84f"; c.beginPath(); c.ellipse(248, f - 42, 13, 3.4, 0, 0, 7); c.fill(); text(c, "HONEY", 248, f - 13, `700 7.5px ${SANS}`, "#f6dcae");
+    // flour: sacks, and the heap that always escapes
+    for (const [x, y, r] of [[284, f - 12, -.1], [300, f - 12, .12], [292, f - 31, .05]]) { c.save(); c.translate(x, y); c.rotate(r); c.fillStyle = "#e6dfcc"; c.beginPath(); c.ellipse(0, 0, 11, 13, 0, 0, 7); c.fill(); line(c, "#a89f86", 1.4, [[-5, -11], [5, -11]]); c.restore() }
+    text(c, "FLOUR", 292, f - 11, `700 7.5px ${SANS}`, "#6d6450");
+    c.fillStyle = "#f4efe2"; c.beginPath(); c.ellipse(277, f - 1, 15, 3.4, 0, 0, 7); c.fill();
+  }
+  const CORDCOL = ["#e0603f", "#f2c14e", "#67b7c4"];
+
+  // ---------- the shaft and the car ----------
+  const TOP = 42, BEAM = Y(ROOFY) - CH - 8, WHEEL = BEAM - 16, BX = 253, B0 = 110, ANCHOR = Y(0) + 56;
+  const basketY = y => B0 + 250 * y;
+  function bootOnPole(c, x0, y0, x1, y1) {
+    line(c, "#9a8250", 3.4, [[x0, y0], [x1, y1]]); bootShape(c, x1, y1, 1, -.5);
+  }
+  function bootShape(c, x, y, s, rot) {
+    c.save(); c.translate(x, y); c.rotate(rot); c.scale(s, s); c.fillStyle = "#6b3f22"; c.beginPath();
+    c.moveTo(-9, -16); c.lineTo(5, -16); c.lineTo(5, -3); c.quadraticCurveTo(17, -2, 18, 5); c.lineTo(18, 9); c.lineTo(-9, 9); c.closePath(); c.fill();
+    rect(c, -10, 9, 29, 3, "#2c1a0e"); c.restore();
+  }
+  // o: chain, motor, honey, cords, flour, basket (the rope and basket are up), running, v, hi (highest the car has been),
+  // lamp (0 off, 1 near, 2 right), crashed
+  function shaft(c, now, y, o) {
+    const cy = Y(y), x = SX, L = x - SW / 2, R = x + SW / 2, hp = Math.min(1, Math.sqrt((o.honey || 0) / 12));
+    rect(c, L, TOP, SW, Y(0) - TOP, "#0a1b1e"); rect(c, L, Y(0), SW, ANCHOR - Y(0) + 6, "#07141a");
+    // rails, with honey down them where the wheels have been
+    line(c, BRASS2, 3, [[L + 1, BEAM], [L + 1, ANCHOR]]); line(c, BRASS2, 3, [[R - 1, BEAM], [R - 1, ANCHOR]]);
+    if (o.honey > .2) for (const rx of [L + 1, R - 1]) { c.globalAlpha = .35 + .5 * hp; line(c, "#c47a18", 2 + 2 * hp, [[rx, Y(o.hi || y)], [rx, Math.min(ANCHOR, Y(0) + 8 + 30 * hp)]]); c.globalAlpha = 1 }
+    // the hatch: where it must stop
+    const sill = Y(1), lit = o.lamp === 2 ? "#ffe6a0" : "#c49a58";
+    rect(c, L - 22, sill - CH - 6, 22, CH + 6, lit); line(c, BRASS, 2.4, [[L - 24, sill], [L - 24, sill - CH - 8], [L + 1, sill - CH - 8]]); line(c, BRASS, 3, [[L - 24, sill], [L + 1, sill]]);
+    c.fillStyle = AMBER; for (const [ax, d] of [[L + 2, 1], [R - 2, -1]]) { c.beginPath(); c.moveTo(ax, sill - 6); c.lineTo(ax + d * 9, sill); c.lineTo(ax, sill + 6); c.fill() }
+    disc(c, L - 12, sill - CH - 14, 4.5, o.lamp === 2 ? "#8ef0a0" : o.lamp === 1 ? AMBER : "#39443f"); if (o.lamp) { c.globalAlpha = .25; disc(c, L - 12, sill - CH - 14, 9, o.lamp === 2 ? "#8ef0a0" : AMBER); c.globalAlpha = 1 }
+    // the roof beam, cracked once he has hit it, and the top wheels
+    rect(c, L - 6, BEAM - 8, SW + 12, 10, "#3b2c1c"); rect(c, L - 6, BEAM - 9, SW + 12, 2, BRASS2);
+    if (o.crashed) { line(c, "#8b95a0", 1.6, [[x - 14, BEAM + 2], [x - 8, BEAM - 4], [x - 16, BEAM - 8], [x - 10, BEAM - 14]]); line(c, "#8b95a0", 1.6, [[x + 16, BEAM + 2], [x + 11, BEAM - 6], [x + 18, BEAM - 12]]); line(c, "#b08a4a", 3, [[x - 20, BEAM + 2], [x - 26, BEAM + 12]]); line(c, "#b08a4a", 3, [[x + 22, BEAM + 2], [x + 28, BEAM + 11]]) }
+    // her chain: from the car over a sprocket and down the far side, so the higher the car the more chain pulls it up
+    if (o.chain !== false) {
+      const link = (lx, ly) => { c.strokeStyle = "#7d858a"; c.lineWidth = 1.5; c.beginPath(); c.ellipse(lx, ly, 2.4, 3.6, 0, 0, 7); c.stroke() };
+      for (let ly = BEAM + 4; ly < cy - CH; ly += 7) link(x - 27, ly);
+      for (let ly = BEAM + 4, far = BEAM + (Y(0) - cy) * .9; ly < far; ly += 7) link(x - 12, ly);
+      line(c, "#7d858a", 2, [[x - 27, BEAM + 2], [x - 27, BEAM - 8], [x - 12, BEAM - 8], [x - 12, BEAM + 2]]);
+    }
+    // her motor, sparking and helping
+    if (o.motor !== false) { rect(c, R + 1, Y(.34), 20, 16, "#5b2d2d"); disc(c, R + 11, Y(.34) + 8, 4.5, "#e0603f"); if (o.running && Math.random() < .4) spawn(1, () => ({ x: R + 11, y: Y(.34) + 2, vx: (Math.random() - .5) * 70, vy: -60, g: 240, r: 1.4, life: .4, col: "#ffd25e" })); text(c, "SNEAKY MOTOR", R + 15, Y(.34) - 7, `700 7px ${SANS}`, "#ffb9a8") }
+    // the cords, car to kitchen floor, as many as the dial, thinner as they stretch
+    rect(c, x - 34, ANCHOR, 68, 4, BRASS2);
+    const n = Math.round((o.cords || 0) / 1.4), stretch = Math.min(1, Math.max(0, (ANCHOR - cy) / 300));
+    for (let i = 0; i < n; i++) { const dx = n > 1 ? -28 + 56 * i / (n - 1) : 0, sag = (1 - stretch) * 7 * Math.sin(now * 3 + i) * (o.running ? 1 : .25); c.strokeStyle = CORDCOL[i % 3]; c.lineWidth = 3.2 - 1.9 * stretch; c.beginPath(); c.moveTo(x + dx * .8, cy + 2); c.quadraticCurveTo(x + dx + sag, (cy + ANCHOR) / 2, x + dx, ANCHOR); c.stroke() }
+    // the rope over the wheels, and the basket of flour pulling the car up
+    {
+      const by = basketY(y), rope = "#c9b78e", rx = x + 28, bx = BX + (o.sway || 0);
+      rect(c, rx - 5, cy - CH - 7, 10, 6, BRASS);
+      line(c, rope, 2, [[rx, cy - CH - 6], [rx, WHEEL - 13]]); line(c, rope, 2, [[rx, WHEEL - 13], [BX - 13, WHEEL - 13]]); line(c, rope, 2, [[BX, WHEEL], [bx, by]]);
+      for (const wx of [rx, BX - 13]) { disc(c, wx, WHEEL, 12, BRASS2); c.save(); c.translate(wx, WHEEL); c.rotate(y * 9); line(c, BRASS, 2, [[-10, 0], [10, 0]]); line(c, BRASS, 2, [[0, -10], [0, 10]]); c.restore() }
+      const fl = Math.min(1, (o.flour || 0) / 6), w = 24, h = 20;
+      line(c, rope, 1.4, [[bx, by], [bx - w / 2, by + 8]]); line(c, rope, 1.4, [[bx, by], [bx + w / 2, by + 8]]);
+      c.fillStyle = "#f4efe2"; c.beginPath(); c.ellipse(bx, by + 8, w / 2 - 2, 2 + 12 * fl, 0, 3.14, 6.29); c.fill();
+      c.fillStyle = "#8a6232"; c.beginPath(); c.moveTo(bx - w / 2, by + 8); c.lineTo(bx + w / 2, by + 8); c.lineTo(bx + w / 2 - 4, by + 8 + h); c.lineTo(bx - w / 2 + 4, by + 8 + h); c.fill();
+      for (let i = 1; i < 4; i++) line(c, "#5f4220", 1, [[bx - w / 2 + i * 6, by + 8], [bx - w / 2 + i * 6, by + 8 + h]]);
+      line(c, "#5f4220", 1, [[bx - w / 2 + 2, by + 18], [bx + w / 2 - 2, by + 18]]);
+    }
+    // the car, its four sticky wheels and the pin that holds it
+    rect(c, x - 34, cy - CH, 68, CH, "#31464a"); rect(c, x - 35, cy - CH - 2, 70, 4, BRASS); rect(c, x - 35, cy - 3, 70, 5, BRASS); line(c, BRASS2, 1.5, [[x - 11, cy - CH + 3], [x - 11, cy - 4]]); line(c, BRASS2, 1.5, [[x + 11, cy - CH + 3], [x + 11, cy - 4]]);
+    const speed = Math.abs(o.v || 0);
+    for (const [wx, wy] of [[L + 5, cy - 7], [R - 5, cy - 7], [L + 5, cy - CH + 7], [R - 5, cy - CH + 7]]) {
+      if (hp > .05) { c.fillStyle = "#c47a18"; c.beginPath(); c.arc(wx, wy, 6.5 + 4 * hp, 0, 7); c.fill() }
+      disc(c, wx, wy, 6, "#b9a15f"); c.save(); c.translate(wx, wy); c.rotate(y * 22); line(c, "#5a4a24", 1.8, [[-5, 0], [5, 0]]); line(c, "#5a4a24", 1.8, [[0, -5], [0, 5]]); c.restore();
+      if (hp > .1 && speed > .004) { const s = Math.min(30, 4 + speed * 60) * (.5 + hp), d = o.v > 0 ? 1 : -1; line(c, "#e7a84f", 1.6 + hp, [[wx, wy + d * 6], [wx + (wx < x ? -2 : 2), wy + d * (6 + s)]]) }
+      if (hp > .25 && o.running && Math.random() < .05 * hp) spawn(1, () => ({ x: wx, y: wy + 8, vx: 0, vy: 10, g: 150, r: 2.2, life: .9, col: "#d68f2a" }));
+    }
+    if (o.pin) { rect(c, L + 12, Y(0) - 14, 14, 4, "#e0603f"); disc(c, L + 12, Y(0) - 12, 3.6, "#e0603f") }
+    return cy;
+  }
+  function puddle(c, n) { if (n > 0) { const r = Math.min(26, 8 + 10 * n); c.fillStyle = "#c47a18"; c.beginPath(); c.ellipse(SX + 2, Y(0) + 64, r, 3.4, 0, 0, 7); c.fill() } }
+  function shelf(c, n) {   // the ruined soufflés, in a growing row
+    const x0 = 232, y = Y(0) + 13;
+    rect(c, x0 - 4, y + 5, 74, 2.5, BRASS2);
+    for (let i = 0; i < Math.min(n, 5); i++) { const x = x0 + 5 + i * 14; rect(c, x - 6, y, 12, 5, "#f1ece0"); c.fillStyle = "#b98a3e"; c.beginPath(); c.ellipse(x, y, 6, 1.8, 0, 0, 7); c.fill() }
+  }
+
+  // ---------- the soufflé, reacting to the true motion. sag 0 to 1. ----------
+  // o: wilt, how far it has sunk by itself, 0 to 1. why, how it failed: late, fast or over. t, seconds since it did.
+  // a, the car's acceleration now.
+  function souffle(c, now, x, y, o = {}) {
+    const wilt = o.wilt || 0, a = o.a || 0, t = o.t === undefined ? -1 : o.t, f = t < 0 ? 0 : Math.min(1, t / .45);
+    c.save(); c.translate(x + (t < 0 ? clampN(a * .5, -3, 3) : 0), y); c.scale(1.7, 1.7);
+    rect(c, -11, -8, 22, 8, "#f1ece0"); for (let i = -8; i <= 8; i += 4) line(c, "#d8d0bb", .8, [[i, -8], [i, 0]]);
+    const dome = (w, h, tilt, dx, col) => { c.fillStyle = col; c.beginPath(); c.ellipse(dx, -8, w, h, tilt, 3.14, 6.29); c.fill() };
+    if (o.why === "fast") {          // squashed flat by the jolt, and over the rim all round
+      dome(12 + 6 * f, Math.max(2, (24 - 22 * f)), 0, 0, "#c79c4a");
+      if (f > .5) { c.fillStyle = "#c79c4a"; for (const [dx, h] of [[-12, 7], [-7, 4], [7, 5], [12, 8]]) { c.beginPath(); c.ellipse(dx, -7 + h / 2, 2.4, h / 2 + 1, 0, 0, 7); c.fill() } }
+    } else if (o.why === "over") {   // it wobbles, then the top slides over one side
+      const wob = Math.sin(t * 16) * Math.exp(-t * 2) * .35;
+      dome(12, 16 - 6 * f, wob + .45 * f, 5 * f, "#d3a650");
+      if (f > .4) { c.fillStyle = "#d3a650"; c.beginPath(); c.ellipse(13, -6 + 6 * f, 3.4, 5 + 5 * f, .2, 0, 7); c.fill(); c.beginPath(); c.ellipse(15, 2 + 4 * f, 1.8, 2.6, 0, 0, 7); c.fill() }
+    } else if (o.why === "late" || o.why === "missed") {   // it sighs and sinks, and goes wrinkled
+      dome(12, Math.max(1.6, 8.4 * (1 - f) + 1.6), 0, 0, "#b98a3e");
+      if (f > .6) for (const [x0, x1] of [[-8, -3], [-1, 4], [5, 9]]) line(c, "#7a5a26", .9, [[x0, -8.6], [x1, -8]]);
+    } else {
+      const wobble = Math.min(.25, Math.abs(a) * .05) * Math.sin(now * 24), h = 24 * (1 - .65 * wilt) + Math.sin(now * 3) * .6;
+      dome(12, h, wobble, 0, "#e9b75e");
+      c.fillStyle = "#f5d48e"; c.beginPath(); c.ellipse(-3 + wobble * 8, -8 - h * .6, 4, h * .22, -.2, 0, 7); c.fill();
+      if (wilt < .5) for (const d of [-4, 4]) { c.globalAlpha = .4 * (1 - 2 * wilt); line(c, "#fff", 1, [[d, -10 - h], [d + 2 * Math.sin(now * 2 + d), -18 - h]]); c.globalAlpha = 1 }
+    }
+    c.restore();
+  }
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  // what he carries
+  function carried(c, item, x, y, now) {
+    if (item === "cords") CORDCOL.forEach((col, i) => { c.strokeStyle = col; c.lineWidth = 2.2; c.beginPath(); c.ellipse(x + i * 4 - 4, y + 6, 4.5, 10, .2, 0, 7); c.stroke() });
+    if (item === "honey") { rect(c, x - 8, y - 4, 16, 16, "#7a4a1e"); c.fillStyle = "#e7a84f"; c.beginPath(); c.ellipse(x, y - 4, 7, 2.2, 0, 0, 7); c.fill() }
+    if (item === "flour") { rect(c, x - 9, y - 2, 18, 10, "#e6dfcc"); c.fillStyle = "#f4efe2"; c.beginPath(); c.ellipse(x, y - 2, 8, 4, 0, 3.14, 6.29); c.fill(); line(c, "#a89f86", 2, [[x + 8, y + 2], [x + 16, y - 4]]) }
+    if (item === "rag") { c.fillStyle = "#efe9d8"; c.beginPath(); c.ellipse(x, y, 8, 5, .4, 0, 7); c.fill() }
+  }
+  // the chef brings each soufflé. x his place, o.dish carrying one, o.horror arms up.
+  function chef(c, now, x, o = {}) {
+    const f = 536, walk = o.walking ? Math.abs(Math.sin(now * 10)) * 2 : 0, y0 = f - walk;
+    c.save(); c.translate(x, f); c.rotate((o.bow || 0) * .22); c.translate(-x, -f);
+    rect(c, x - 11, y0 - 34, 9, 34, "#2b2f36"); rect(c, x + 2, y0 - 34, 9, 34, "#2b2f36"); for (let i = 0; i < 6; i++) rect(c, x - 11 + (i % 2) * 4, y0 - 34 + i * 5.6, 4, 2.6, "#d9d3c4"); for (let i = 0; i < 6; i++) rect(c, x + 3 + (i % 2) * 4, y0 - 34 + i * 5.6, 4, 2.6, "#d9d3c4");
+    c.fillStyle = "#fbf8ef"; c.beginPath(); c.moveTo(x - 15, y0 - 80); c.lineTo(x + 15, y0 - 80); c.lineTo(x + 17, y0 - 32); c.lineTo(x - 17, y0 - 32); c.fill();
+    for (const [dx, dy] of [[-5, -70], [5, -70], [-5, -58], [5, -58], [-5, -46], [5, -46]]) disc(c, x + dx, y0 + dy, 1.5, "#b9b3a2");
+    c.fillStyle = "#c0392b"; c.beginPath(); c.moveTo(x - 9, y0 - 83); c.lineTo(x + 9, y0 - 83); c.lineTo(x, y0 - 74); c.fill();
+    disc(c, x, y0 - 93, 12, "#e8c3a0");
+    c.fillStyle = "#fbf8ef"; rect(c, x - 11, y0 - 118, 22, 18, "#fbf8ef"); for (const dx of [-11, -3, 5, 12]) disc(c, x + dx * .9, y0 - 120, 7.5, "#fbf8ef");
+    line(c, "#d9d3c4", 1, [[x - 11, y0 - 104], [x + 11, y0 - 104]]);
+    disc(c, x - 4, y0 - 95, 1.5, INK); disc(c, x + 4, y0 - 95, 1.5, INK);
+    c.strokeStyle = "#2c1a0e"; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y0 - 89); c.quadraticCurveTo(x - 6, y0 - 86, x - 11, y0 - 92); c.moveTo(x, y0 - 89); c.quadraticCurveTo(x + 6, y0 - 86, x + 11, y0 - 92); c.stroke();
+    if (o.horror) { disc(c, x, y0 - 84, 2.6, "#5a1a1a"); const w = Math.sin(now * 16) * 3; line(c, "#fbf8ef", 6, [[x - 15, y0 - 74], [x - 25, y0 - 98 + w]]); line(c, "#fbf8ef", 6, [[x + 15, y0 - 74], [x + 25, y0 - 98 - w]]); disc(c, x - 25, y0 - 100 + w, 3.6, "#e8c3a0"); disc(c, x + 25, y0 - 100 - w, 3.6, "#e8c3a0") }
+    else { line(c, "#fbf8ef", 6, [[x - 15, y0 - 74], [x - 18, y0 - 44]]); line(c, "#fbf8ef", 6, [[x + 15, y0 - 74], [x + 30, y0 - 62]]); disc(c, x + 32, y0 - 61, 3.6, "#e8c3a0"); if (o.dish) souffle(c, now, x + 34, y0 - 66) }
+    c.restore();
+  }
+  const puff = (x, y, n = 14) => spawn(n, () => ({ x: x + (Math.random() - .5) * 18, y, vx: (Math.random() - .5) * 90, vy: -30 - Math.random() * 40, g: 40, r: 1.6 + Math.random() * 2.6, life: .8 + Math.random() * .5, col: "#f4efe2" }));
+  // flour falling from y, into the basket or out of it
+  const pour = (x, y, n = 3) => spawn(n, () => ({ x: x + (Math.random() - .5) * 8, y, vx: (Math.random() - .5) * 14, vy: 30, g: 300, r: 1.3 + Math.random() * 1.6, life: .3, col: "#f4efe2" }));
+  const fall = (x, y, n = 4) => spawn(n, () => ({ x: x + (Math.random() - .5) * 14, y, vx: (Math.random() - .5) * 26, vy: 20, g: 260, r: 1.3 + Math.random() * 1.6, life: 1.2, col: "#f4efe2" }));
+  const stringy = (x, y) => spawn(2, () => ({ x, y, vx: (Math.random() - .5) * 26, vy: 6, g: 160, r: 2.2, life: .8, col: "#d68f2a" }));
+
+  // ---------- the chalkboard, whose heights are the shaft's ----------
+  function board(c, T, ticks, o = {}) {
+    rect(c, 322, 28, 400, 484, BRASS2); rect(c, 326, 32, 392, 476, "#123230");
+    c.globalAlpha = .05; for (let i = 0; i < 18; i++) line(c, "#ffffff", 8, [[330, 60 + i * 26], [714, 50 + i * 27]]); c.globalAlpha = 1;
+    const X = t => BX0 + t / T * (BX1 - BX0);
+    rect(c, BX0, Y(1.05), BX1 - BX0, Y(.95) - Y(1.05), "rgba(255,207,107,.2)"); text(c, "hatch level", BX1 + 4, Y(1) - 18, `700 11px ${SANS}`, AMBER, "right");
+    line(c, ROSE, 1.6, [[BX0, Y(ROOFY)], [BX1, Y(ROOFY)]]); text(c, "roof", BX0 + 8, Y(ROOFY) - 9, `700 11px ${SANS}`, ROSE, "left");
+    const floors = [[0, "kitchen"], [1 / 3, "1st"], [2 / 3, "2nd"]];
+    for (const [v, l] of floors) { line(c, "rgba(244,241,230,.28)", 1, [[BX0, Y(v)], [BX1, Y(v)]], [3, 5]); text(c, l, BX1 + 4, Y(v) - 8, `600 10px ${SANS}`, "rgba(244,241,230,.75)", "right") }
+    line(c, CHALK, 2, [[BX0, 44], [BX0, Y(0)], [BX1 + 4, Y(0)]]);
+    for (const v of ticks) { line(c, CHALK, 1.4, [[X(v), Y(0)], [X(v), Y(0) + 5]]); text(c, String(v), X(v), Y(0) + 15, `600 12px ${SANS}`, CHALK) }
+    if (ticks.length) text(c, "t", BX1 + 8, Y(0) + 15, `italic 600 13px ${SERIF}`, CHALK, "left");
+    text(c, o.ylabel || "height", BX0 + 6, 42, `italic 600 12px ${SERIF}`, CHALK, "left");
+    return X;
+  }
+  function curve(c, X, tr, n, col = CHALK, w = 3, dash) {
+    const pts = []; for (let i = 0; i <= Math.min(n, tr.length - 1); i += 2) pts.push([X(tr[i].t), Y(tr[i].y)]);
+    if (pts.length > 1) { line(c, col, w, pts, dash) }
+  }
+
+  // ---------- the brass instruments ----------
+  function plate(c, x, y, w, h, title) {
+    rect(c, x, y, w, h, BRASS2); rect(c, x + 2, y + 2, w - 4, h - 4, "#22312f");
+    text(c, title, x + w / 2, y + 12, `700 10px ${SANS}`, BRASS);
+  }
+  function poleDial(c, poles, o = {}) {
+    const x = 738, y = 28, S = 208, r = 4; plate(c, x, y, S, S, "THE POLES");
+    const cx = x + S * .72, cy = y + S * .54, u = (S * .38) / r;
+    const P = ([a, b]) => [cx + a * u, cy - b * u];
+    line(c, "#59625c", 1, [[x + 10, cy], [x + S - 10, cy]]); line(c, "#59625c", 1, [[cx, y + 24], [cx, y + S - 8]]);
+    c.fillStyle = "rgba(224,96,63,.13)"; c.fillRect(cx, y + 24, x + S - 8 - cx, S - 32);
+    text(c, "unstable", x + S - 12, y + 32, `600 9px ${SANS}`, ROSE, "right"); text(c, "stable", x + 12, y + 32, `600 9px ${SANS}`, "#9fd6a8", "left");
+    if (o.arc) { c.strokeStyle = "rgba(244,241,230,.45)"; c.lineWidth = 1; c.setLineDash([3, 4]); c.beginPath(); c.arc(cx, cy, o.arc * u, Math.PI / 2, Math.PI * 1.5); c.stroke(); c.setLineDash([]) }
+    if (o.ray) for (const s of [1, -1]) line(c, "rgba(244,241,230,.45)", 1, [[cx, cy], [cx - 3.9 * u, cy - s * 3.98 * u]], [3, 4]);
+    const mark = (p, col, w = 3, sz = 5) => {
+      const [px, py] = P(p);
+      if (px < x + 12) { const yy = py; line(c, col, 2, [[x + 22, yy], [x + 12, yy]]); line(c, col, 2, [[x + 17, yy - 4], [x + 12, yy], [x + 17, yy + 4]]); text(c, p[0].toFixed(1).replace("-", "−"), x + 26, yy - 9, `600 10px ${SANS}`, col, "left"); return }
+      const qx = Math.min(x + S - 12, px); line(c, col, w, [[qx - sz, py - sz], [qx + sz, py + sz]]); line(c, col, w, [[qx + sz, py - sz], [qx - sz, py + sz]]);
+    };
+    (o.trail || []).filter(p => P(p)[0] >= x + 12).forEach(p => mark(p, "rgba(255,207,107,.38)", 2, 4));
+    for (const p of poles) { mark(p, p[0] > 0 ? ROSE : AMBER); const [lx, ly] = P(p); if (p[1] === 0 && lx >= x + 12) text(c, p[0].toFixed(2).replace("-", "−"), Math.min(lx, x + S - 26), ly - 14, `700 11px ${SANS}`, p[0] > 0 ? ROSE : AMBER) }
+  }
+  // the three dials, as fractions of their tracks. Their tracks are where the page lays its sliders on the last beat.
+  const DIAL = { y0: 290, y1: 494, x: { cords: 784, honey: 842, flour: 900 } };
+  function dials(c, f, live) {
+    plate(c, 738, 246, 208, 266, live ? "YOUR DIALS" : "THE DIALS");
+    for (const [k, name, col] of [["cords", "Cords", "#e0603f"], ["honey", "Honey", "#d68f2a"], ["flour", "Flour", "#f4efe2"]]) {
+      const x = DIAL.x[k], y = DIAL.y1 - f[k] * (DIAL.y1 - DIAL.y0);
+      rect(c, x - 4, DIAL.y0, 8, DIAL.y1 - DIAL.y0, "#101d1c"); rect(c, x - 4, y, 8, DIAL.y1 - y, col); for (let i = 0; i <= 5; i++) line(c, "#6d776f", 1, [[x + 8, DIAL.y0 + i * 40.8], [x + 13, DIAL.y0 + i * 40.8]]);
+      rect(c, x - 13, y - 6, 26, 12, BRASS); rect(c, x - 13, y - 1, 26, 2, "#5a4a24");
+      text(c, name, x, DIAL.y0 - 14, `700 14px ${SANS}`, live ? AMBER : CHALK);
+    }
+  }
+  function readouts(c, rows) {
+    const h = 10 + rows.length * 16, x = BX1 - 128, y = Y(0) - 8 - h;
+    c.fillStyle = "rgba(9,27,27,.86)"; c.fillRect(x, y, 132, h); line(c, BRASS2, 1, [[x, y], [x + 132, y], [x + 132, y + h], [x, y + h], [x, y]]);
+    rows.forEach(([a, b], i) => { text(c, a, x + 8, y + 13 + i * 16, `600 12px ${SANS}`, "#aab5ad", "left"); text(c, b, x + 126, y + 13 + i * 16, `700 12px ${SANS}`, CHALK, "right") });
+  }
+
+  // ---------- her cards, and the bell ----------
+  function card(c, now, words, t, at) {   // t is the seconds since it came down
+    const fall = Math.min(1, t / .7), e = 1 - (1 - fall) * (1 - fall);
+    const big = !words.includes("\n"), px = words.length > 22 ? 23 : 28, w = big ? Math.max(170, words.length * px * .52 + 26) : 300, h = big ? 62 : 124;
+    const x = at || (big ? 530 : 522), y = big ? -80 + e * 172 : -80 + e * 300, rot = (1 - e) * .6 * Math.sin(t * 9) + .03;
+    c.save(); c.translate(x, y); c.rotate(rot);
+    c.fillStyle = "rgba(0,0,0,.35)"; c.fillRect(-w / 2 + 4, -h / 2 + 5, w, h);
+    rect(c, -w / 2, -h / 2, w, h, PAPER); line(c, BRASS, 1.2, [[-w / 2 + 6, -h / 2 + 6], [w / 2 - 6, -h / 2 + 6], [w / 2 - 6, h / 2 - 6], [-w / 2 + 6, h / 2 - 6], [-w / 2 + 6, -h / 2 + 6]]);
+    const ls = words.split("\n"); ls.forEach((s, i) => text(c, s, 0, (i - (ls.length - 1) / 2) * (big ? 34 : 26), `italic 600 ${big ? px : 21}px ${SERIF}`, "#2a2030"));
+    c.restore();
+  }
+  function bell(c, now, t) {
+    if (t > .5) return; const x = 150, y = Y(1) + 14; for (let i = 0; i < 2; i++) { c.globalAlpha = .6 - t; c.strokeStyle = AMBER; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6 + t * 40 + i * 8, 0, 7); c.stroke(); c.globalAlpha = 1 }
+  }
+
+  // ---------- the plain picture: a mass, a spring and a damper ----------
+  function plain(c, y, css, st) {
+    rect(c, 0, 0, 312, 540, css.surface);
+    const x = 140, cy = Y(y);
+    line(c, css.fg, 2, [[60, 42], [230, 42]]); line(c, css.fg, 2, [[60, Y(0)], [230, Y(0)]]);
+    if (st.spring !== false) coil(c, x - 16, 42, cy - 26, 12, css.fg); else line(c, css.fg, 2, [[x - 16, 42], [x - 16, cy - 26]]);
+    if (st.oil !== 0) { line(c, css.fg, 2, [[x + 16, 42], [x + 16, cy - 60]]); line(c, css.fg, 2, [[x + 6, cy - 60], [x + 26, cy - 60]]); line(c, css.fg, 2, [[x + 2, cy - 76], [x + 2, cy - 42], [x + 30, cy - 42], [x + 30, cy - 76]]); line(c, css.fg, 2, [[x + 16, cy - 42], [x + 16, cy - 26]]) }
+    c.fillStyle = css.surface; c.strokeStyle = css.fg; c.lineWidth = 2; c.fillRect(x - 34, cy - 26, 68, 26); c.strokeRect(x - 34, cy - 26, 68, 26); text(c, "mass", x, cy - 13, `600 13px ${SANS}`, css.fg);
+    text(c, "y", 44, cy - 13, `italic 600 16px ${SERIF}`, css.fg);
+    for (const [v, l] of [[0, "0"], [1, "1"]]) text(c, l, 240, Y(v), `600 12px ${SANS}`, css.muted, "left");
+  }
+  globalThis.Hotel = { Y, SX, SW, BX0, BX1, hotel, contessa, hand, chef, stores, shaft, puddle, shelf, souffle, carried, puff, pour, fall, BX, basketY, stringy, bootOnPole, board, curve, poleDial, dials, readouts, DIAL, CH, card, bell, plain, stepParticles, clear, dust, stars, comic, line, text, rect, disc };
+})();
+</script>
+<script>
+// Lecture 3's explainer: the Contessa's soufflé. One source and two builds: MODE "room" for the lecture,
+// "student" for after it. One scene, drawn from one list of beats, each a position of the three dials. What a beat says the machine does is tested,
+// and every verdict below is Lift.judge on the run itself.
+(() => {
+  const ROOM = globalThis.MODE === "room";
+  const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = id => document.getElementById(id), H = Hotel, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const css = {};
+  const readCss = () => { const cs = getComputedStyle(document.documentElement); for (const k of ["bg", "surface", "fg", "muted", "rule", "accent"]) css[k] = cs.getPropertyValue("--" + k).trim() };
+
+  document.head.insertAdjacentHTML("beforeend", `<style>
+:root{--bg:#f3f5f6;--surface:#fcfcfb;--fg:#0f1418;--muted:#55606a;--rule:#d6dbdf;--accent:#0f6c74;--accent-soft:#dcefef;
+  --display:"Archivo",system-ui,sans-serif;--body:"Source Sans 3",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--maths:"Cambria Math","STIX Two Math",serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111416;--surface:#1a1a19;--fg:#f0efec;--muted:#b9bdb8;--rule:#30363a;--accent:#5fc0c8;--accent-soft:#17323a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111416;--surface:#1a1a19;--fg:#f0efec;--muted:#b9bdb8;--rule:#30363a;--accent:#5fc0c8;--accent-soft:#17323a;color-scheme:dark}
+[hidden]{display:none!important}*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--body);padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,input{font:inherit}h1{font-family:var(--display);font-size:1.4rem;line-height:1.15;margin:0;text-wrap:balance}p{margin:0}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);gap:8px;max-width:1900px;margin:0 auto}
+.top{display:flex;gap:12px;flex-wrap:wrap}.strip{display:flex;gap:4px;flex:1 1 320px;min-width:0}
+.stage{flex:1;min-width:0;padding:5px 6px;border:0;border-top:4px solid var(--rule);background:none;color:var(--muted);font:500 .85rem var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.stage.done{border-top-color:var(--accent);color:var(--fg)}.stage.now{border-top-color:var(--accent);background:var(--accent-soft);color:var(--fg);font-weight:700}
+.navs{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.pos{font:500 .8rem var(--mono);color:var(--muted)}
+.question{font:700 1.2rem/1.2 var(--display);text-wrap:balance;min-height:1.2em}
+.main{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(320px,1fr);gap:12px;min-height:0;min-width:0}
+.room .main{grid-template-columns:minmax(0,1fr)}
+.left{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;align-items:center}
+.box{background:var(--surface);border:1px solid var(--rule);border-radius:4px;min-height:0;min-width:0;overflow:hidden;position:relative}
+.scene{aspect-ratio:16/9;width:100%;max-height:100%;container-type:inline-size;flex:0 1 auto}
+.room .scene{flex:1 1 0;min-height:0}
+.room .scene{width:auto;max-width:100%}
+.scene canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bubble{position:absolute;left:1.5%;bottom:30%;max-width:29%;background:#fbf8ef;color:#14171b;border-radius:10px;padding:.3em .6em;font:600 clamp(.7rem,1.8cqw,1.6rem)/1.2 var(--body);box-shadow:0 1px 0 rgba(0,0,0,.3)}
+.plainskin .bubble{background:var(--accent-soft);color:var(--fg)}
+.words{overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}#read{display:flex;flex-direction:column;gap:10px;max-width:66ch}
+.eyebrow{font:500 .76rem var(--mono);color:var(--muted)}ol.do{margin:0;padding:0;list-style:none;font-weight:600}
+.task{border-top:1px solid var(--rule);padding-top:9px;display:flex;flex-direction:column;gap:5px;align-items:flex-start}.answer{background:var(--accent-soft);padding:7px 10px;border-radius:3px}
+.right{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:8px;min-height:0;min-width:0}
+.controls{padding:6px 12px;display:flex;flex-wrap:wrap;gap:6px 18px;width:100%;flex:none;align-items:center}
+.btn{padding:4px 10px;border:1px solid var(--rule);background:var(--surface);color:var(--fg);border-radius:3px;cursor:pointer;font-size:.92rem}.btn:hover{border-color:var(--accent)}.btn:disabled{opacity:.4;cursor:default}
+.btn.on,.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}.btn.small{font-size:.84rem;padding:2px 8px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.dialin{position:absolute;writing-mode:vertical-lr;direction:rtl;opacity:0;margin:0;cursor:grab;touch-action:none}.dialin:focus-visible{opacity:.35}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html:has(body.room){font-size:clamp(14px,min(1.45vw,2.5vh),40px)}body.room{font-size:1rem}.room .stage{font-size:1rem;padding:.3rem .5rem}.room .question{font-size:1.75rem}.room .btn{font-size:1rem}
+@media (max-width:760px){.main{grid-template-columns:minmax(0,1fr)}.right{grid-template-rows:auto auto}.app{height:auto}html,body{height:auto}}
+</style>`);
+  if (ROOM) { document.body.classList.add("room"); document.documentElement.dataset.theme = "light" }
+  const SCENE = `<div class="box scene" id="sceneBox"><canvas id="scene" aria-label="The soufflé lift running"></canvas><div class="bubble" id="bubble" hidden></div></div>`;
+  document.body.insertAdjacentHTML("afterbegin", `<div class="app"><div class="top"><div class="strip" id="strip"></div><div class="navs"><span class="pos" id="pos"></span><button class="btn" id="skinS" type="button">Hotel</button><button class="btn" id="skinP" type="button">Plain</button><button class="btn" id="prev" aria-label="Previous step" type="button">←</button><button class="btn" id="next" aria-label="Next step" type="button">→</button><button class="btn primary" id="run" title="Space" type="button">Run</button></div></div>
+  <p class="question" id="question"></p><div class="main">${ROOM ? `<div class="left">${SCENE}<div class="box controls" id="ctrls" hidden></div></div>` : `<div class="left">${SCENE}</div><div class="right"><div class="box words"><div class="eyebrow" id="count"></div><h1 id="title"></h1><div id="read"></div></div><div class="box controls" id="ctrls"></div></div>`}</div></div>`);
+  const task = (doing, ask, ans) => `<div class="task"><ol class="do">${doing.map(a => `<li>${a}</li>`).join("")}</ol><p>${ask}</p><button class="btn small" data-answer type="button">Show the answer</button><div class="answer" hidden>${ans}</div></div>`;
+
+  // ---------- the lecture, as rounds of beats ----------
+  const O = (o, more) => Object.assign({}, o, more);
+  const FOUND = { cords: 0, honey: 0, flour: 0 };
+  const ROUNDS = [
+    { short: "Opening", title: "One soufflé", read: `<p>The waiter got his job at the Ritz in lecture 2. On his first evening a card comes down the old service shaft, from the Contessa, who has lived in the penthouse for forty years. Nobody has seen her. The only way up is her dumbwaiter, which she built and keeps improving. The head waiter points at three odd things in the kitchen, some bungee cords, a barrel of honey and some sacks of flour, and wishes him good luck.</p><p>The right arrow sets up the next run, and you can watch him do it. The Run button or Space runs it, or skips the setting up, so go through it in order. E shows the equation. The dials only show how much of each thing is on the machine. The Plain button swaps the hotel for a mass, a spring and a damper. The maths is the same.</p>`,
+      beats: [{ kind: "still", ...FOUND, noPlate: true, q: "A card comes down the old service shaft.", card: "One soufflé. Penthouse.\nIt will not wait.\nIt will not be shaken.", say: "Good luck. Nobody has lasted a week." }] },
+    { short: "1 The kick", title: "One kick", read: `<p>He has no idea what the machine does, so he props the empty car halfway up and gives it one short, sharp kick. On the board, the car's height draws its own curve. Its rise above where it started is the impulse response, g(t), scaled down.</p>` +
+        task(["Press Space and watch the car."], "Does it come back after the kick?", "No. It runs away up the shaft and hits the roof in a little over a second. The plate comes next, and shows why, a pole on the right."),
+      beats: [{ kind: "kick", ...FOUND, noPlate: true, T: 3, speed: .55, crash: true, q: "He kicks the car once. Does it come back?", word: "Through my ceiling." }] },
+    { short: "2 The poles", title: "Cords, then honey", read: `<p>Cords and honey move the poles, on the brass plate at the top right. Watch them move as he works.</p>` +
+        task(["Watch the cords go on, then press Space."], "Is it fixed?", "No. The poles are now a complex pair, still on the right. The car comes back, and the oscillation grows.") +
+        task(["Press the right arrow, watch the honey go on, then press Space."], "What changed on the plate, and what changed in the curve?", "The poles move to the left, keeping about the same distance from the origin. The oscillation dies away."),
+      beats: [
+        { kind: "kick", cords: 8, honey: 0, flour: 0, T: 7, rattle: true, q: "He hooks on cords. Where do the poles go, and what will a kick do?", word: "Stop that." },
+        { kind: "kick", cords: 8, honey: 1.2, flour: 0, T: 12, q: "A little honey on the wheels. Where do the poles go, and what will a kick do?" }] },
+    { short: "3 The pin", title: "Flour, and the pin", read: `<p>A soufflé cannot be kicked. He adds plenty of honey to be safe, and the cat takes flour up to the basket over the top wheel. A pin holds the car down. Pulling the pin is a step in the control signal. It goes from 0 to 1 and stays there.</p><p>When Space is pressed, a chef brings a fresh soufflé and sets it on the car, and the pin is pulled. The soufflé sinks by itself. The Contessa takes it as soon as the car has settled at hatch level, if that is within 5 s. If nobody has taken it by 8 s it collapses. It also collapses if it moves too fast or overshoots too much. The board marks what did it.</p>` +
+        task(["Watch him set up, then press Space."], "Where does it stop, and what is the amber curve?", "It stops far below hatch level, at the final value G(0) = 0.45, and the soufflé collapses waiting. The amber curve is the impulse response, g(t). The step response is its integral, so the height at any moment is the amber area so far, and the final value is the total area."),
+      beats: [{ kind: "pin", cords: 8, honey: 20.4, flour: 1.8, T: 30, speed: 3, area: true, q: "Plenty of honey, then flour in the basket, and he pulls the pin. Where does it stop?" }] },
+    { short: "4 Slow pole", title: "The slowest pole", read: `<p>The pale dashed curve is the last run. With this much honey the poles are real, and one is far to the left of the other. After the run, the green dashed curve is a single real pole with the slow pole's time constant <i>T</i>. It reaches 63% of its final value at <i>T</i>.</p>` +
+        task(["Watch him wipe off honey, then press Space."], "Half the honey. How much sooner does it get there, and does it stop any higher?", "About twice as soon. It reaches 63% at about 2.5 s, against 5 s before. The slow pole moved from −0.2 to −0.42 and set the speed. The other pole is so far to the left that it hardly matters. It stops at the same height, because honey does not change G(0)."),
+      beats: [{ kind: "pin", cords: 8, honey: 10.4, flour: 1.8, T: 30, speed: 3, marks: true, onePole: true, ghost: { cords: 8, honey: 20.4, flour: 1.8 }, q: "Half the honey. Watch the slow pole. How much sooner?" }] },
+    { short: "5 Quicker", title: "Less honey, softer cords", read: `<p>He wants it quicker, so the honey comes off, and then he tries softer cords. The dotted line from the origin is the steepest a soufflé can take. If the curve is ever steeper than that, it collapses, so a rise can be too quick.</p>` +
+        task(["Watch the honey come off, then press Space."], "What happens to the car and the soufflé?", "It is quicker, but it overshoots where it settles and oscillates, with relative damping ζ = 0.4. The poles are complex, and the soufflé collapses.") +
+        task(["Press the right arrow, watch him take off some cords, then press Space."], "What happens to the speed, and to where it stops?", "Its peak comes about twice as late, at 3.4 s against 1.7 s, because the natural frequency ω₀ fell from 2 to about 1.2. It only looks quicker than the pale curve because it has further to go. The poles moved towards the real axis, keeping the same real part, so ζ rose to about 0.65. And it settles too high, because softer cords also raised G(0), from 0.45 to 1.2."),
+      beats: [
+        { kind: "pin", cords: 8, honey: 2, flour: 1.8, T: 10, ghost: { cords: 8, honey: 10.4, flour: 1.8 }, arc: 2, q: "Much less honey. Watch the poles. What does it do now?" },
+        { kind: "pin", cords: 5.5, honey: 2, flour: 1.8, T: 10, ghost: { cords: 8, honey: 2, flour: 1.8 }, q: "Softer cords. Watch the poles. When does it peak now, and where does it stop?" }] },
+    { short: "6 The floor", title: "Final value", read: `<p>Flour moves no pole. After each pin, the yellow dashed line on the board is <i>G</i>(0), the final value of the step response.</p>` +
+        task(["Work it out first. Press Space to watch the flour come out, then Space again when that has finished."], "G(0) is 1.2. How much of the flour should stay?", "Five sixths. G(0) is proportional to the flour, so five sixths of it makes G(0) = 1. The final value of the unit step response is the static gain, so it stops at hatch level."),
+      beats: [{ kind: "pin", cords: 5.5, honey: 2, flour: 1.5, T: 10, ghost: { cords: 5.5, honey: 2, flour: 1.8 }, hold: true, q: "G(0) is 1.2. How much of the flour should stay?" }] },
+    { short: "Your turn", title: "Your turn", read: `<p>Now the dials are yours, and everything is off. Drag them, watch the poles and the yellow dashed curve, which is the run to come, and press Space to send a soufflé up. The Contessa says what she thinks, and the board marks what made it collapse. The readout on the board gives K, the poles, ω₀ and ζ, and the dials are only amounts. The button Set the dials for me, or the right arrow, sets the dials to values that work.</p>` +
+        task(["Drag the cords up from nothing, then the honey, then the flour, and watch the plate."], "What does each one do to the poles?", "Cords: the two real poles move towards each other, meet on the right, and then rise as a complex pair. Honey: it brings them to the left, round an arc, and then along the real axis. Flour moves no pole at all. It only changes K.") +
+        task(["Get the poles on the left first, then drag the flour."], "Make it stop at the second floor. What does K need to be?", "About 0.67, since the second floor is two thirds of the way up. Flour moves K and no pole.") +
+        task(["Keep the cords where they are, and drag the honey."], "Make ζ about 0.7. Which way do the poles move?", "Round an arc, staying the same distance from the origin. ω₀ stays the same on the readout.") +
+        task(["Set the cords about halfway, and drag the honey up past where the poles become real."], "Make the slow pole's time constant T about 2. Where does the curve reach 63% of its final value?", "At a little over t = 2. It comes closer to 2 the further left the other pole is.") +
+        task(["Choose anything."], "Find another setting that delivers the soufflé.", "Many do. Aim for K = 1, ζ of about 0.9 to 1 and ω₀ between 1 and 2. With ζ = 0.7 and ω₀ = 2 it moves too fast. Then try a pole on the right, and see what the readout says about K.") ,
+      beats: [{ kind: "pin", free: true, T: 12, q: "Your turn. Everything is off. Drag the dials and watch the poles, then send the soufflé up." }] },
+  ];
+  const BEATS = []; ROUNDS.forEach((r, i) => r.beats.forEach(b => BEATS.push(Object.assign(b, { round: i }))));
+  const crashBeat = BEATS.findIndex(b => b.crash);
+  const lastSet = BEATS.at(-2);
+  // ---------- the state ----------
+  let beat = 0, B = BEATS[0], tr = [], verdict = null, cardT = -1, skin = "hotel", setup = null, enterT = 0, mounted = -1, showEq = false;
+  const clock = { t: 0, state: "idle" }, free = { cords: 0, honey: 0, flour: 0 };
+  let levers = null;   // the click through: the dials easing to the settings that deliver it
+  const view = { cords: 0, honey: 0, flour: 0 };   // what the machine has on it right now, which the setting up moves
+  const params = (b = B) => b.free ? free : b;
+  const ruinedBefore = n => { let k = 0; for (let i = 0; i < n; i++) if (BEATS[i].kind === "pin" && !BEATS[i].free && Lift.collapseAt(BEATS[i]) !== null) k++; return k };
+  const honeysBefore = n => { let k = 0; for (let i = 1; i <= n; i++) if (BEATS[i] && BEATS[i - 1] && BEATS[i].honey !== undefined && BEATS[i].honey !== BEATS[i - 1].honey) k++; return k };
+  function compute() {
+    H.clear(); fx = { sx: fx.sx, hx: fx.hx, catX: fx.catX, catY: fx.catY };
+    if (B.free) { tr = Lift.run(free, "pin", 40); const hit = tr.crash ?? tr.floor; let settled = 0; const K = Lift.read(free).K; for (const q of tr) if (Math.abs(q.y - K) > .05 * Math.abs(K)) settled = q.t; B.T = hit !== undefined ? Math.max(2, Math.ceil(hit + .5)) : Math.max(10, Math.min(16, Math.ceil(settled + 2))); B.speed = B.T > 16 ? B.T / 14 : 1 }
+    else tr = B.kind === "still" ? [{ t: 0, y: .5, v: 0 }] : Lift.run(params(), B.kind, B.T);
+    verdict = null; cardT = -1;
+  }
+  let fx = { sx: 92, hx: 34, catX: 262, catY: 481 };
+  const pos = () => tr[clamp(Math.round(clock.t / (Lift.DT * Lift.EVERY)), 0, tr.length - 1)] || { t: 0, y: 0, v: 0 };
+  const TT = () => B.T || 0;
+  function start() {
+    if (levers) { levers.t = 1; stepLevers(0) }
+    if (setup && setup.hold) { setup.hold = false; return }
+    if (setup) { finishSetup(); return }
+    if (clock.state === "pause") { clock.state = "run"; return }
+    if (!TT()) return;
+    if (clock.state === "chef") { go(); return }
+    if (clock.state === "done") { clock.t = 0; compute() }
+    if (B.kind === "pin" && !CALM && skin === "hotel") { clock.state = "chef"; fx.chefT = 0; return }
+    go();
+  }
+  const space = () => { if (clock.state === "run") clock.state = "pause"; else start() };
+  // he pulls the pin, or kicks: the run itself
+  function go() {
+    clock.state = "run"; fx.placed = true; fx.chefOut = performance.now() / 1000; if (CALM) return;
+    if (B.kind === "kick") { H.comic(H.SX + 44, H.Y(.5) + 6, "CLANG!"); H.stars(H.SX, H.Y(.5), 16) }
+    else { H.comic(H.SX - 52, H.Y(0) - 20, "ping!"); H.stars(H.SX - 26, H.Y(0) - 12, 8, "#e0603f"); H.puff(H.BX, H.basketY(0) + 6, 8) }
+  }
+  function finish() {
+    clock.state = "done";
+    if (B.kind === "pin") verdict = Lift.judge(params());
+    cardT = performance.now() / 1000;
+    if (verdict && verdict.ok && !CALM) { const y = H.Y(1) - 50; H.stars(H.SX, y, 40); H.stars(H.SX, y, 24, "#f4f1e6"); H.comic(H.SX + 70, y - 12, "ding!") }
+  }
+  // ---------- his setting up, one timed step for each thing that changes ----------
+  const HOME = 118, STORE = { cords: 88, honey: 240, flour: 262 }, AT = { cords: H.SX, honey: H.SX - 2, flour: 262 }, WALK = 190, APPLY = { cords: 1, honey: 1.1, flour: 2.4 };
+  function buildSetup(prev) {
+    const out = []; let x = HOME, t = 0;
+    const leg = (k, x0, x1, extra) => { const d = Math.abs(x1 - x0) / WALK; out.push(O({ k, t0: t, t1: t + d, x0, x1 }, extra)); t += d };
+    const pin = B.kind === "pin";
+    if (pin) { out.push({ k: "lower", t0: t, t1: t + .7, x0: x, x1: x, from: prev.kind === "kick" ? .5 : pinEnd(prev) }); t += .7 }
+    const holdAt = t;
+    for (const d of ["cords", "honey", "flour"]) {
+      if (prev[d] === B[d]) continue;
+      const up = B[d] > prev[d], item = d === "honey" && !up ? "rag" : d;
+      leg("carry", x, STORE[d]); out.push({ k: "grab", t0: t, t1: t + .3, x0: STORE[d], x1: STORE[d], item }); t += .3;
+      leg("carry", STORE[d], AT[d], { item }); out.push({ k: "apply", d, up, item, from: prev[d], to: B[d], t0: t, t1: t + APPLY[d], x0: AT[d], x1: AT[d] }); t += APPLY[d]; x = AT[d];
+    }
+    const stand = pin ? HOME : H.SX - 34;
+    leg("carry", x, stand, { item: pin ? null : "pole" });
+    return { out, T: t, t: 0, stand, nextTick: 0, hold: !!B.hold, holdAt };
+  }
+  const CHEF0 = -30, CHEF1 = H.SX - 66, CHEFWALK = (CHEF1 - CHEF0) / WALK, CHEFPLACE = .4;
+  // the cat's two trips up the drainpipe: f through the flour step. y the world height, tip while it is at the basket.
+  function catTrip(f) { const q = (f * 2) % 1, top = H.basketY(0) + 6, low = 524; if (q < .1) return { y: low, at0: true, bag: true }; if (q < .45) return { y: low + (top - low) * (q - .1) / .35, bag: true, run: true }; if (q < .68) return { y: top, tip: true }; return { y: top + (low - top) * (q - .68) / .32, run: true } }
+  const pinEnd = b => { const t = Lift.run(b, "pin", b.T); return Math.min(t.at(-1).y, 1.3) };
+  function finishSetup() {
+    if (!setup) return;
+    setup = null; for (const k of ["cords", "honey", "flour"]) view[k] = params()[k];
+    clock.state = "idle"; clock.t = 0;
+  }
+  function stepSetup(dt) {
+    const s = setup; if (s.hold && s.t >= s.holdAt) return; s.t += dt;
+    if (s.t >= s.T) { finishSetup(); return }
+    const seg = s.out.find(q => s.t < q.t1) || s.out.at(-1), f = clamp((s.t - seg.t0) / Math.max(.001, seg.t1 - seg.t0), 0, 1);
+    if (seg.k === "apply") {
+      view[seg.d] = seg.from + (seg.to - seg.from) * f;
+      s.nextTick -= dt;
+      if (s.nextTick <= 0) {
+        if (seg.d === "flour") { s.nextTick = .06; const cat = catTrip(f); if (cat.tip) { if (seg.up) H.pour(H.BX, H.basketY(0) + 4); else H.fall(H.BX + 6, H.basketY(0) + 2) } if (cat.at0) H.puff(seg.x1 + 16, 522, 2) }
+        if (seg.d === "honey") { s.nextTick = .2; H.stringy(H.SX - 37, H.Y(0) - 8) }
+        if (seg.d === "cords") { s.nextTick = .45; H.comic(H.SX + 26, H.Y(0) + 30, "twang!", "#67b7c4") }
+      }
+      if (seg.d === "flour" && f > .9 && !fx.sneezed) { fx.sneezed = true; H.comic(62, 402, "Achoo!", "#f4f1e6"); fx.frown = performance.now() / 1000 }
+    }
+  }
+  function setupPose() {
+    const s = setup, seg = s.out.find(q => s.t < q.t1) || s.out.at(-1), f = clamp((s.t - seg.t0) / Math.max(.001, seg.t1 - seg.t0), 0, 1);
+    return { x: seg.x0 + (seg.x1 - seg.x0) * f, walking: seg.k === "carry", item: seg.item, seg, f };
+  }
+  // ---------- one frame ----------
+  function draw(c, dt) {
+    const now = performance.now() / 1000, plainSkin = skin !== "hotel", p = params(), q = pos(), running = clock.state === "run", done = clock.state === "done";
+    const iNow = clamp(Math.round(clock.t / (Lift.DT * Lift.EVERY)), 0, tr.length - 1), kick = B.kind === "kick", pin = B.kind === "pin", still = B.kind === "still";
+    const lowering = setup && setup.out.find(q => setup.t < q.t1 && q.k === "lower");
+    const y = lowering ? lowering.from * (1 - clamp((setup.t - lowering.t0) / (lowering.t1 - lowering.t0), 0, 1)) : setup ? (kick ? .5 : 0) : still ? .5 : pin && !fx.placed ? 0 : q.y;
+    const accel = iNow > 1 ? (tr[iNow].v - tr[iNow - 1].v) / (Lift.DT * Lift.EVERY) : 0;
+    fx.hi = Math.max(fx.hi || 0, y);
+    // the crash, and the verdict that it is
+    if (tr.crash !== undefined && clock.t >= tr.crash && !fx.crashed && !setup) { fx.crashed = true; fx.shake = now; if (!CALM) { H.dust(H.SX, H.Y(Lift.ROOF) - H.CH, 70); H.comic(H.SX, H.Y(Lift.ROOF) - 66, "CRASH!", "#ff9d85") } if (running) finish() }
+    if (tr.floor !== undefined && clock.t >= tr.floor && !fx.thud && !setup) { fx.thud = true; fx.shake = now; if (!CALM) { H.dust(H.SX, H.Y(0), 30); H.comic(H.SX, H.Y(0) - 40, "THUD!", "#ffcf6b") } if (running) finish() }
+    const shake = fx.shake && now - fx.shake < .5 && !CALM ? (0.5 - (now - fx.shake)) * 12 : 0;
+    c.save(); if (shake) c.translate(Math.sin(now * 80) * shake, Math.cos(now * 70) * shake);
+    H.rect(c, 0, 0, 960, 540, plainSkin ? css.surface : "#0e2a2e");
+    if (plainSkin) H.plain(c, y, css, { spring: view.cords > 0, oil: view.honey > 0 ? 1 : 0 });
+    else {
+      const rattle = B.rattle ? clamp(Math.abs(y - .5) / .3, 0, 1) * (running ? 1 : .2) : fx.crashed && now - fx.shake < 1 ? 1 : 0;
+      H.hotel(c, now, { rattle });
+      // she paces, comes to the hatch to watch, and answers what she sees
+      const hatchWatch = running, ok = verdict && verdict.ok, mood = ok && done ? "glad" : fx.crashed && done ? "shock" : done && (verdict || B.word) ? "cross" : hatchWatch ? "watch" : "pace";
+      const sTarget = mood === "pace" ? 84 + 28 * Math.sin(now * .42) : mood === "shock" ? 66 : 108;
+      fx.sx = (fx.sx === undefined ? 90 : fx.sx) + (sTarget - fx.sx) * Math.min(1, dt * 2.4);
+      H.contessa(c, now, fx.sx, mood);
+      const lamp = Math.abs(y - 1) < .05 ? 2 : Math.abs(y - 1) < .16 ? 1 : 0;
+      const cy = H.shaft(c, now, Math.min(y, Lift.ROOF), { honey: view.honey, cords: view.cords, flour: view.flour, running, v: running ? q.v : 0, hi: fx.hi, lamp, crashed: beat > crashBeat || fx.crashed, pin: pin && !fx.placed, sway: running ? clamp(accel * 3, -7, 7) * Math.cos(now * 6) + clamp(q.v * 5, -5, 5) : 0 });
+      H.stores(c); H.shelf(c, ruinedBefore(beat) + (done && pin && !B.free && Lift.collapseAt(p) !== null ? 1 : 0)); H.puddle(c, honeysBefore(beat));
+            // the soufflé rides the true motion, and collapses when the run says so
+      const placed = pin && fx.placed, take = pin && !setup ? Lift.takeAt(p) : null, since2 = take === null || !fx.placed ? -1 : clock.t - take;
+      const reach = since2 < 0 ? 0 : clamp(since2 / .8, 0, 1) - clamp((since2 - 1) / .8, 0, 1), taken = since2 >= 1, delivered = since2 >= 1.8;
+      if (placed && !fx.crashed) {
+        const fate = !fx.placed ? null : Lift.fate(p), gone = fate && clock.t >= fate.t;
+        if (gone && !fx.pfff) { fx.pfff = true; if (!CALM) H.comic(H.SX + 52, cy - 62, { late: "sigh…", missed: "sigh…", fast: "SPLAT!", over: "glop!" }[fate.why], "#ffcf6b") }
+        const sx = taken ? H.SX - (H.SX - 118) * clamp((since2 - 1) / .8, 0, 1) : H.SX;
+        if (!delivered) H.souffle(c, now, sx, cy - H.CH - 2, { wilt: clamp((taken ? take : clock.t) / Lift.LIMIT.gone, 0, 1), a: running && !taken ? accel : 0, why: gone ? fate.why : undefined, t: gone ? clock.t - fate.t : undefined });
+        // the chef, who comes running if it falls
+        if (gone && !fx.horror && now - fx.chefOut >= CHEFWALK) fx.horror = now;
+        if (taken && !fx.sparkled) { fx.sparkled = true; if (!CALM) H.stars(H.SX - 20, cy - H.CH - 24, 22, "#fff4c2") }
+      }
+      if (reach > 0) H.hand(c, reach, cy);
+      // the chef walks on with it, sets it on the car with a little bow, and walks off. If it falls, he comes back.
+      if (clock.state === "chef") { const a = fx.chefT, w = a < CHEFWALK; H.chef(c, now, CHEF0 + (CHEF1 - CHEF0) * Math.min(1, a / CHEFWALK), { walking: w, dish: true, bow: w ? 0 : Math.sin((a - CHEFWALK) / CHEFPLACE * Math.PI) }) }
+      else if (pin && fx.placed && fx.chefOut && now - fx.chefOut < CHEFWALK) H.chef(c, now, CHEF1 + (CHEF0 - CHEF1) * (now - fx.chefOut) / CHEFWALK, { walking: true });
+      else if (fx.horror) { const a = now - fx.horror, at = 14, w = .55; if (a < w + 1.8 + w) { const inn = a < w, out = a > w + 1.8; H.chef(c, now, inn ? CHEF0 + (at - CHEF0) * a / w : out ? at + (CHEF0 - at) * (a - w - 1.8) / w : at, { walking: inn || out, horror: !inn && !out }); if (!inn && !fx.dieu) { fx.dieu = true; if (!CALM) H.comic(36, 400, "Mon dieu!", "#f4f1e6") } } }
+      // the cat: strolls along the kitchen shelf, jumps at a crash, and is the only one who can reach the basket
+      { const sg = setup && setup.out.find(q => setup.t < q.t1), applying = sg && sg.k === "apply", trip = applying && sg.d === "flour" ? catTrip(clamp((setup.t - sg.t0) / (sg.t1 - sg.t0), 0, 1)) : null;
+        const jump = fx.crashed && now - fx.shake < 1 ? Math.abs(Math.sin((now - fx.shake) * 6)) * 14 : 0;
+        const swat = applying && sg.d === "cords", lick = applying && sg.d === "honey", toX = (sg ? sg.x0 + (sg.x1 - sg.x0) * clamp((setup.t - sg.t0) / Math.max(.001, sg.t1 - sg.t0), 0, 1) : 0) + 30;
+        // it helps with what he is doing, follows him about, or strolls the shelf
+        const tx = trip ? 283 : swat ? H.SX + 22 : lick ? H.SX - 6 : setup ? clamp(toX, 60, 300) : 262 + 30 * Math.sin(now * .35);
+        const ty = trip ? trip.y : swat || lick || setup ? 535 : H.Y(0) + 11;
+        const hard = trip; fx.catX += (tx - fx.catX) * (hard ? 1 : Math.min(1, dt * 4)); fx.catY += (ty - fx.catY) * (hard ? 1 : Math.min(1, dt * 4));
+        const busy = Math.hypot(tx - fx.catX, ty - fx.catY) > 3 || hard, cx = fx.catX, cyy = fx.catY + (busy ? Math.sin(now * 30) * 1.4 : swat ? 0 : 0) - jump;
+        const paw = trip && trip.tip ? [-46, -46] : swat ? [40 + Math.sin(now * 16) * 26, -44 + Math.cos(now * 16) * 18] : lick ? [-30, -70 + Math.sin(now * 14) * 8] : undefined;
+        c.save(); c.translate(cx, cyy); c.scale(.3, .3); Ritz.cat(c, 0, 0, { shock: jump > 0 || (ok && done), paw }); c.restore();
+        if (trip && trip.bag) { H.rect(c, cx - 8, cyy - 12, 11, 9, "#e6dfcc"); H.line(c, "#a89f86", 1.2, [[cx - 7, cyy - 12], [cx + 2, cyy - 12]]) } }
+      // the people
+      const pose = setup ? setupPose() : { x: kick ? H.SX - 34 : HOME, walking: false, item: kick ? "pole" : null };
+      const s = .36, base = 536 - Ritz.FLOOR * s, frowning = fx.frown && now - fx.frown < 1.2;
+      const failed = (verdict && !verdict.ok) || fx.crashed, since = done ? now - cardT : 99;
+      const hxTo = running ? 74 : setup ? 42 + 12 * Math.sin(now * .9) : done ? 62 : 34; fx.hx += (hxTo - fx.hx) * Math.min(1, dt * 1.8);
+      const hlean = ok && done ? .07 * Math.min(1, since * 2) : running ? -.07 : failed && since < 1.6 ? Math.sin(now * 13) * .05 : frowning ? Math.sin(now * 30) * .05 : Math.sin(now * .8) * .012;
+      c.save(); c.translate(fx.hx, 536); c.rotate(hlean); c.translate(-fx.hx, -536); c.translate(fx.hx - 118 * s, base); c.scale(s, s); Ritz.headWaiter(c, 118, frowning || failed ? "frown" : ok ? "pleased" : "neutral"); c.restore();
+      if (still) { const a = now - enterT, tgt = a < 1.25 ? [88, 490] : a < 1.85 ? [240, 498] : a < 2.6 ? [282, 500] : null; if (tgt && a > .5) { const sx = fx.hx + 11, sy = 462, L = Math.hypot(tgt[0] - sx, tgt[1] - sy), k = Math.min(1, 40 / L), hx2 = sx + (tgt[0] - sx) * k, hy2 = sy + (tgt[1] - sy) * k; H.line(c, "#1a1f26", 6, [[sx, sy], [hx2, hy2]]); H.disc(c, hx2, hy2, 3.6, "#fff") } }
+      if (failed && since > 1.6 && since < 3.2) { const b = fx.hx + 4, hy = 468; H.line(c, "#1a1f26", 1.6, [[b, hy + Math.sin(now * 22) * 1.5], [b + 6, hy - 5 + Math.sin(now * 22) * 1.5]]) }
+      if (still && !CALM) { const a = now - enterT; [[88, 490, .7], [248, 492, 1.3], [290, 495, 1.9]].forEach(([x, yy, at], i) => { if (a > at && !(fx.lit >= i + 1)) { fx.lit = i + 1; H.stars(x, yy, 12) } }) }
+      const bob = pose.walking ? Math.abs(Math.sin(now * 11)) * 2.4 : 0;
+      const seg = pose.seg, applying = seg && seg.k === "apply";
+      const th = applying && seg.d === "flour" ? (catTrip(pose.f).at0 ? 1.2 : .5) : applying && seg.d === "honey" ? 2.5 : applying && seg.d === "cords" ? .25 + Math.sin(now * 9) * .25 : pose.item ? 1.25 : kick && !setup ? 1.6 : pin && !fx.placed && !setup ? 1.0 : pin && fx.placed && now - fx.chefOut < .25 ? 2.0 : .35;
+      const wx = pose.x;
+      c.save(); c.translate(wx - 480 * s, base - bob); c.scale(s, s); Ritz.waiter(c, 480, th, { smile: ok, worry: verdict && !verdict.ok ? 1 : fx.crashed ? 1 : 0, col: css.fg }); c.restore();
+      const hx = wx + 130 * Math.sin(th) * s, hy = base - bob + (245 + 130 * Math.cos(th)) * s;
+      if (pose.item && pose.item !== "pole" && !(applying && seg.d === "flour")) H.carried(c, applying && seg.d === "honey" ? (seg.up ? "honey" : "rag") : pose.item, hx, hy, now);
+      if (applying && seg.d === "honey") H.line(c, "#9a8250", 2.6, [[hx, hy], [H.SX - 37, cy - 8 + Math.sin(now * 8) * 6]]);
+      if (kick && !setup) { const up = running && clock.t < .18 ? 1 : 0; H.bootOnPole(c, hx, hy, up ? H.SX - 8 : hx + 6, up ? cy + 12 : hy - 44) }
+      if (pin && !fx.placed && !setup) H.line(c, "#c9b78e", 1.2, [[hx, hy], [H.SX - 30, H.Y(0) - 12]]);
+    }
+    // the board
+    const T = B.T || 10, step = T <= 3 ? 1 : T <= 12 ? 2 : 5, ticks = []; if (B.T) for (let v = 0; v <= T + 1e-9; v += step) ticks.push(v);
+    const X = H.board(c, T, ticks, kick ? { ylabel: "height after a kick" } : pin ? { ylabel: "height, pin pulled, y(t)" } : { ylabel: "height" });
+    const r = Lift.read(view), I = i => Math.min(i, tr.length - 1);
+    if (B.area && !setup) { const g = Lift.tap(p, T), i1 = Math.round(clock.t / (Lift.DT * Lift.EVERY)); c.fillStyle = "rgba(255,207,107,.34)"; c.beginPath(); c.moveTo(X(0), H.Y(0)); for (let i = 0; i <= Math.min(i1, g.length - 1); i += 3) c.lineTo(X(g[i].t), H.Y(g[i].y)); c.lineTo(X(g[Math.min(i1, g.length - 1)].t), H.Y(0)); c.fill(); H.curve(c, X, g, g.length, "rgba(255,207,107,.9)", 2); H.text(c, "g(t)", X(T * .22), H.Y(.1), `italic 600 13px "Playfair Display",serif`, "#ffcf6b", "left") }
+    if (pin) { const near = T > 16, label = (s, at) => H.text(c, s, X(at) + 4, H.Y(Lift.ROOF) - 9, `600 12px "Source Sans 3",sans-serif`, "#ff9d85", "left");   // above the roof line, where no curve goes
+      for (const lim of [Lift.LIMIT.late, Lift.LIMIT.gone]) if (T > lim) H.line(c, "rgba(255,157,133,.55)", 1.2, [[X(lim), H.Y(0)], [X(lim), H.Y(Lift.ROOF)]], [2, 4]);
+      if (near) label("settled by 5 s, or it collapses by 8 s", Lift.LIMIT.late); else { const at = Lift.ROOF / Lift.LIMIT.fast; H.line(c, "rgba(255,157,133,.55)", 1.2, [[X(0), H.Y(0)], [X(at), H.Y(Lift.ROOF)]], [2, 4]); H.text(c, "no steeper", X(at) - 2, H.Y(Lift.ROOF) - 9, `600 12px "Source Sans 3",sans-serif`, "#ff9d85", "left"); label("settled by now", Lift.LIMIT.late); label("or it collapses", Lift.LIMIT.gone) } }
+    if (B.ghost) H.curve(c, X, Lift.run(B.ghost, "pin", T), 1e9, "rgba(244,241,230,.34)", 2, [4, 5]);
+    if (kick) H.line(c, "rgba(244,241,230,.5)", 1.4, [[H.BX0, H.Y(.5)], [H.BX1, H.Y(.5)]], [8, 6]);
+    if (B.free && !fx.placed) H.curve(c, X, tr.filter(q => q.t <= T), 1e9, "rgba(255,207,107,.7)", 2, [6, 5]);
+    if (B.onePole && done) { const rr = Lift.read(p), pts = []; for (let i = 0; i <= 80; i++) { const t = i / 80 * T; pts.push({ t, y: rr.K * (1 - Math.exp(-t / rr.T)) }) } H.curve(c, X, pts, 1e9, "rgba(120,220,160,.85)", 1.8, [3, 4]); H.text(c, `one pole, T = ${rr.T.toFixed(1)} s`, X(T * .5), H.Y(rr.K) - 26, `italic 600 13px "Playfair Display",serif`, "#8ef0a0", "left") }
+    if (pin && done) { const rr = Lift.read(p); if (rr.stable && rr.K < 1.32) { H.line(c, "#ffcf6b", 1.8, [[H.BX0, H.Y(rr.K)], [H.BX1, H.Y(rr.K)]], [10, 6]); H.text(c, `G(0) = ${rr.K.toFixed(2)}`, X(T * (rr.K > .9 ? .02 : .38)), H.Y(rr.K) + (rr.K > .9 ? 14 : -11), `italic 700 13px "Playfair Display",serif`, "#ffcf6b", "left") } }
+    if (B.marks && done) { const rr = Lift.read(p), [a, b] = [Lift.run(p, "pin", T), Lift.run(B.ghost, "pin", T)], lev = .632 * rr.K; for (const [run, col, up] of [[a, "#ffcf6b", 11], [b, "rgba(255,207,107,.55)", 28]]) { const hit = run.find(a => a.y >= lev); H.line(c, col, 1.4, [[H.BX0, H.Y(lev)], [X(hit.t), H.Y(lev)], [X(hit.t), H.Y(0)]], [3, 4]); H.text(c, `${hit.t.toFixed(1)} s`, X(hit.t) + 4, H.Y(0) - up, `700 13px "Source Sans 3",sans-serif`, col, "left") } H.text(c, "63%", H.BX0 + 8, H.Y(lev) - 11, `700 14px "Source Sans 3",sans-serif`, "#ffcf6b", "left") }
+    if (!setup && !still && !(pin && !fx.placed)) { H.curve(c, X, tr, iNow) }
+    if (pin && !setup && fx.placed) { const f = Lift.fate(p); if (f && clock.t >= f.t) { const at = tr.find(a => a.t >= f.t) || tr.at(-1), px = X(at.t), py = H.Y(at.y), lab = { late: "too slow, not settled in time", missed: at.y > 1.05 || p.flour / (p.cords - Lift.CHAIN) > 1.04 ? "above hatch level" : Lift.read(p).stable ? "below hatch level" : "never at hatch level", fast: "too steep, it shook apart", over: "too much overshoot" }[f.why];
+      if (f.why === "fast") { const d = T * .05; H.line(c, "#ff9d85", 2.2, [[X(at.t - d), H.Y(at.y - at.v * d)], [X(at.t + d), H.Y(at.y + at.v * d)]]) }
+      c.strokeStyle = "#ff9d85"; c.lineWidth = 2.2; c.beginPath(); c.arc(px, py, 9, 0, 7); c.stroke();
+      const roomRight = px + 180 < H.BX1; H.text(c, lab, roomRight ? px + 14 : px - 14, py + (f.why === "late" || f.why === "missed" || at.y > .9 ? 22 : -18), `italic 700 13px "Playfair Display",serif`, "#ff9d85", roomRight ? "left" : "right") } }
+    if (B.area && (running || done)) H.text(c, `height = amber area so far = ${Math.max(0, y).toFixed(2)}`, X(T * .3), H.Y(.8), `700 15px "Source Sans 3",sans-serif`, "#ffcf6b", "left");
+    if ((running || done) && !still && !setup) { H.line(c, "rgba(212,173,86,.55)", 1, [[H.SX + H.SW / 2, H.Y(y)], [X(q.t), H.Y(y)]]); H.disc(c, X(q.t), H.Y(Math.min(y, Lift.ROOF)), 4.5, "#fff6d5") }
+    // the instruments: the poles move as he works
+    if (!B.noPlate) { const prev = B.ghost ? Lift.poles(Lift.coef(B.ghost)) : []; H.poleDial(c, r.p, { trail: setup ? [] : prev, arc: B.arc }) }
+    H.dials(c, { cords: view.cords / 16, honey: Math.sqrt(view.honey / 21), flour: view.flour / 12 }, !!B.free);
+    const showReadouts = () => H.readouts(c, [[r.stable ? "K = G(0)" : "K", r.stable ? r.K.toFixed(2) : "means nothing"], ["Poles", r.real ? `${r.p[0][0].toFixed(2)}, ${r.p[1][0].toFixed(1)}`.replaceAll("-", "−") : `${r.p[0][0].toFixed(2)} ± ${r.p[0][1].toFixed(2)}i`.replaceAll("-", "−")], ["ω₀", r.c > 0 ? r.w0.toFixed(2) : "-"], ["ζ", r.c > 0 ? r.z.toFixed(2).replace("-", "−") : "-"], ...(r.real && r.stable ? [["T, slow pole", `${r.T.toFixed(1)} s`]] : [])]);
+    if (showEq) H.text(c, equation(), H.BX0 + 8, 60, `600 15px "Cambria Math","STIX Two Math",serif`, "#ffcf6b", "left");
+    H.stepParticles(c, dt);
+    // her cards
+    const word = verdict ? verdict.word : B.word;
+    if (still) H.card(c, now, B.card, CALM ? 2 : now - enterT);
+    else if (done && cardT > 0 && word && !plainSkin) { H.bell(c, now, now - cardT); H.card(c, now, word, now - cardT) }
+    else if (done && cardT > 0 && word) H.text(c, word, 522, 220, `italic 700 34px "Playfair Display",serif`, "#f4f1e6");
+    if (B.free || (pin && done)) showReadouts();
+    c.restore();
+    // the bubble
+    const text = still ? B.say : "";
+    const bub = $("bubble"); if (bub.textContent !== text) bub.textContent = text; bub.hidden = !text;
+  }
+  // ---------- controls, navigation, keys ----------
+  const blur = el => { if (ROOM) el.blur() };
+  function dialInputs() {
+    $("sceneBox").querySelectorAll(".dialin").forEach(e => e.remove());
+    if (!B.free) return;
+    [["cords", 0, 16, .1, v => v, v => v, "Cords"], ["honey", 0, 100, .5, u => 21 * (u / 100) ** 2, h => 100 * Math.sqrt(h / 21), "Honey"], ["flour", 0, 12, .1, v => v, v => v, "Flour"]].forEach(([k, min, max, st, out, back, name]) => {
+      const i = document.createElement("input"); i.type = "range"; i.className = "dialin"; i.min = min; i.max = max; i.step = st; i.value = back(free[k]); i.setAttribute("aria-label", name);
+      i.style.left = `${(H.DIAL.x[k] - 18) / 9.6}%`; i.style.top = `${(H.DIAL.y0 - 8) / 5.4}%`; i.style.width = `${36 / 9.6}%`; i.style.height = `${(H.DIAL.y1 - H.DIAL.y0 + 16) / 5.4}%`;
+      i.oninput = () => { levers = null; free[k] = out(+i.value); view[k] = free[k]; clock.t = 0; clock.state = "idle"; compute() };
+      i.dataset.k = k; i.dataset.back = name;
+      i.onchange = () => blur(i); i.onpointerup = () => i.blur();
+      $("sceneBox").appendChild(i);
+    });
+  }
+  function controls() {
+    const host = $("ctrls"); host.innerHTML = "";
+    if (B.free) { const r = document.createElement("div"); r.className = "row"; r.innerHTML = `<button class="btn" type="button" id="set">Set the dials for me</button>`; host.appendChild(r); $("set").onclick = () => { setLevers(); blur($("set")) } }
+    host.hidden = !host.children.length;
+    dialInputs();
+  }
+  function setLevers() { levers = { t: 0, from: { ...free }, to: { cords: lastSet.cords, honey: lastSet.honey, flour: lastSet.flour } }; clock.t = 0; clock.state = "idle" }
+  function stepLevers(dt) {
+    if (!levers) return; levers.t = Math.min(1, levers.t + dt / (CALM ? .01 : 1.4)); const e = levers.t * levers.t * (3 - 2 * levers.t);
+    for (const k of ["cords", "honey", "flour"]) { free[k] = levers.from[k] + (levers.to[k] - levers.from[k]) * e; view[k] = free[k] }
+    $("sceneBox").querySelectorAll(".dialin").forEach(i => { const v = free[i.dataset.k]; i.value = i.dataset.k === "honey" ? 100 * Math.sqrt(v / 21) : v });
+    compute(); if (levers.t >= 1) levers = null;
+  }
+  const n1 = v => v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  const sgn = (v, tail) => v === 0 ? "" : ` ${v < 0 ? "−" : "+"} ${n1(Math.abs(v))}${tail}`;
+  function equation() { const k = Lift.coef(view); return `G(s) = ${B.kind === "pin" ? n1(k.F) : "1"} / (s²${sgn(k.b, "s")}${sgn(k.c, "")})` }
+  function enter(b, watch) {
+    const prev = BEATS[beat], next = clamp(b, 0, BEATS.length - 1), forward = watch && next === beat + 1;
+    beat = next; B = BEATS[beat]; enterT = performance.now() / 1000;
+    clock.t = 0; clock.state = "idle"; setup = null; compute();
+    if (B.free) { Object.assign(free, { cords: 0, honey: 0, flour: 0 }); levers = null; compute() }
+    const target = params();
+    if (forward && !CALM && skin === "hotel" && !B.free && !(prev.kind === "still" && B.kind === "kick")) { for (const k of ["cords", "honey", "flour"]) view[k] = prev[k] ?? view[k]; setup = buildSetup(prev); clock.state = "setup" }
+    else for (const k of ["cords", "honey", "flour"]) view[k] = target[k];
+    const i = B.round, R = ROUNDS[i];
+    if (!ROOM && i !== mounted) {
+      $("count").textContent = R.short; $("title").textContent = R.title; $("read").innerHTML = R.read;
+      $("read").querySelectorAll("button[data-answer]").forEach(x => x.onclick = () => { const a = x.nextElementSibling; a.hidden = !a.hidden; x.textContent = a.hidden ? "Show the answer" : "Hide the answer" });
+    }
+    mounted = i;
+    $("question").textContent = B.q || ""; controls();
+    $("strip").querySelectorAll("button").forEach((x, k) => { x.className = "stage" + (k === i ? " now" : k < i ? " done" : ""); x.setAttribute("aria-current", k === i ? "step" : "false") });
+    $("prev").disabled = beat === 0; $("next").disabled = false; $("run").disabled = !TT();
+    const same = R.beats.length, nth = R.beats.indexOf(B) + 1; $("pos").textContent = same > 1 ? `${nth}/${same}` : "";
+    try { history.replaceState(null, "", "#step-" + (beat + 1)) } catch (e) { /* the frame may refuse it */ }
+  }
+  $("strip").innerHTML = ROUNDS.map(r => `<button class="stage" type="button">${r.short}</button>`).join("");
+  [...$("strip").children].forEach((x, i) => x.onclick = () => { enter(BEATS.findIndex(b => b.round === i)); blur(x) });
+  $("run").onclick = () => { space(); blur($("run")) };
+  $("prev").onclick = () => { enter(beat - 1); blur($("prev")) }; $("next").onclick = () => { if (B.free) setLevers(); else enter(beat + 1, true); blur($("next")) };
+  const setSkin = s => { skin = s; document.body.classList.toggle("plainskin", s !== "hotel"); $("skinS").classList.toggle("on", s === "hotel"); $("skinP").classList.toggle("on", s !== "hotel") };
+  $("skinS").onclick = () => { setSkin("hotel"); blur($("skinS")) }; $("skinP").onclick = () => { setSkin("plain"); blur($("skinP")) };
+  document.addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("button"); if (b && ev.detail > 0) b.blur() });
+  document.addEventListener("keydown", ev => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const onButton = ev.target.tagName === "BUTTON", onRange = ev.target.type === "range";
+    if (ev.key === "ArrowRight" && !onRange) { if (B.free) setLevers(); else enter(beat + 1, true) }
+    else if (ev.key === "ArrowLeft" && !onRange) enter(beat - 1);
+    else if (ev.key === " " && !onButton) { ev.preventDefault(); space() }
+    else if (ev.key === "e" || ev.key === "E") showEq = !showEq;
+    else if (ev.key === "f" || ev.key === "F") { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const e = document.documentElement; (e.requestFullscreen || e.webkitRequestFullscreen).call(e) } }
+  });
+  const fit = el => { const r = el.getBoundingClientRect(), d = window.devicePixelRatio || 1, W = Math.max(1, Math.round(r.width * d)), H2 = Math.max(1, Math.round(r.height * d)); if (el.width !== W || el.height !== H2) { el.width = W; el.height = H2 } const c = el.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0); return { c, w: r.width, h: r.height } };
+  let last = null;
+  function frame(ts) {
+    if (last === null) last = ts; const dt = Math.min((ts - last) / 1000, .1); last = ts; readCss();
+    if (setup) stepSetup(dt);
+    if (clock.state === "chef") { fx.chefT += dt; if (fx.chefT >= CHEFWALK + CHEFPLACE) go() }
+    stepLevers(dt);
+    if (clock.state === "run") { clock.t = Math.min(TT(), clock.t + dt * (B.speed || 1)); const take = B.kind === "pin" ? Lift.takeAt(params()) : null; if (clock.t >= TT() || (take !== null && clock.t >= take + 2.1)) finish() }
+    const sc = fit($("scene")), v = Ritz.world(sc.c, sc.w, sc.h, skin === "hotel" ? "#0e2a2e" : css.surface);
+    draw(sc.c, dt); v.done(); requestAnimationFrame(frame);
+  }
+  readCss(); setSkin("hotel");
+  const hash = /^#step-(\d+)$/.exec(location.hash);
+  enter(hash ? +hash[1] - 1 : 0);
+  requestAnimationFrame(frame);
+})();
+</script>

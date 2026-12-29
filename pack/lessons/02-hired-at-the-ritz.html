@@ -1,0 +1,1357 @@
+<!doctype html>
+<html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>Hired at the Ritz</title>
+<link rel="stylesheet" href="font/lessons.css">
+<body>
+<script>globalThis.MODE = "student";</script>
+<script>
+// The arm of lecture 2's explainer: the model and the sum of tap responses. No DOM.
+// A straight arm pivoting at the shoulder, theta from hanging, u the torque per inertia:
+//   theta'' + c theta' + w0^2 sin(theta) = u
+// Each run returns its whole trace, and a scene only replays it, so what a student sees
+// is tested.
+(() => {
+  const W2 = 4, C = 0.3, TD = 0.5, TI = 3, TA = 0.1, SPILL = 0.45, CALM = 0.06, BUMP = 1.4, LEAN0 = 0.08, BUMP_AT = 3, DT = 0.005;
+
+  // One fourth-order Runge-Kutta step of s' = f(s, t).
+  function rk4(f, s, t, h) {
+    const add = (a, b, k) => a.map((v, i) => v + k * b[i]);
+    const k1 = f(s, t), k2 = f(add(s, k1, h / 2), t + h / 2), k3 = f(add(s, k2, h / 2), t + h / 2), k4 = f(add(s, k3, h), t + h);
+    return s.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  }
+  const accel = (th, om, u) => -C * om - W2 * Math.sin(th) + u;
+
+  // A free run of the true arm under a steady u.
+  function free(th0, om0, T, u = 0, dt = DT) {
+    let s = [th0, om0]; const out = [];
+    const n = Math.round(T / dt), f = q => [q[1], accel(q[0], q[1], u)];
+    for (let i = 0; i <= n; i++) { out.push({ t: i * dt, th: s[0], om: s[1] }); s = rk4(f, s, i * dt, dt) }
+    return out;
+  }
+
+  // Stage 1: two arms at the same angle, 0.9 rad. The second is also moving unless it has the same speed.
+  const pair = (same, T = 10) => ({ a: free(0.9, 0, T), b: free(0.9, same ? 0 : 2.2, T) });
+
+  // Stage 2: the true arm against its linear model, from v away from a stationary point.
+  const POINTS = { down: { th: 0, name: "Hanging" }, side: { th: Math.PI / 2, name: "Held out" }, up: { th: Math.PI, name: "Upright" } };
+  function nearPoint(which, v, T = 12, dt = DT) {
+    const th0 = POINTS[which].th, u0 = W2 * Math.sin(th0), k = -W2 * Math.cos(th0), n = Math.round(T / dt);
+    let s = [th0 + v, 0], l = [v, 0]; const out = [];
+    const ft = q => [q[1], accel(q[0], q[1], u0)], fl = q => [q[1], k * q[0] - C * q[1]];
+    for (let i = 0; i <= n; i++) { out.push({ t: i * dt, th: s[0], dev: s[0] - th0, lin: l[0] }); s = rk4(ft, s, 0, dt); l = rk4(fl, l, 0, dt) }
+    return { th0, u0, k, trace: out };
+  }
+  // The notes' cone tank, V = pi h^3 / 12, against a cylinder of the width at x0.
+  // The tank starts at rest at x0 = 1 with u0 = q_out; du is the extra inflow.
+  const tankLevel = (du, t, x0 = 1) => Math.cbrt(x0 ** 3 + 12 * du * t / Math.PI);
+  const cylinderLevel = (du, t, x0 = 1) => x0 + 4 * du * t / (Math.PI * x0 * x0);
+
+  // Stage 3: the linear model's response to one tap of area 1, h(t), in closed form. Zero before the tap.
+  function impulse(which) {
+    const k = which === "up" ? 4 : -4, disc = C * C / 4 + k; // s^2 + c s - k
+    if (disc >= 0) { const r = Math.sqrt(disc), p1 = -C / 2 + r, p2 = -C / 2 - r; return t => t < 0 ? 0 : (Math.exp(p1 * t) - Math.exp(p2 * t)) / (p1 - p2) }
+    const wd = Math.sqrt(-disc); return t => t < 0 ? 0 : Math.exp(-C / 2 * t) * Math.sin(wd * t) / wd;
+  }
+  // The window each case is shown over, and where its second tap falls.
+  const window3 = which => which === "up" ? { T: 3, tap2: 1 } : { T: 10, tap2: 3 };
+  const N = 400, SLICES = 20;
+  // A control signal: taps, each a time and an area, and a sampled curve f on N cells.
+  function signal(kind, which, gain = 1, drawn = null) {
+    const { T, tap2 } = window3(which), f = new Float64Array(N), dt = T / N; let taps = [];
+    if (kind === "tap") taps = [{ t: 0, a: gain }];
+    if (kind === "taps") taps = [{ t: 0, a: gain }, { t: tap2, a: gain }];
+    for (let k = 0; k < N; k++) {
+      const t = (k + .5) * dt;
+      f[k] = gain * (kind === "step" ? 1 : kind === "wiggle" ? Math.sin(t) : kind === "draw" && drawn ? drawn[k] : 0);
+    }
+    return { kind, which, gain, T, dt, taps, f };
+  }
+  // y(t) = integral of h(t - tau) u(tau) dtau, on N + 1 points. Thin slices.
+  function sum(sig) {
+    const h = impulse(sig.which), y = new Float64Array(N + 1);
+    for (let n = 0; n <= N; n++) {
+      const t = n * sig.dt; let v = 0;
+      for (const q of sig.taps) v += q.a * h(t - q.t);
+      for (let k = 0; k < n; k++) if (sig.f[k]) v += sig.f[k] * h(t - (k + .5) * sig.dt) * sig.dt;
+      y[n] = v;
+    }
+    return y;
+  }
+  // The copies a screen can show: a tap each for taps, else one per wide slice, at its middle.
+  function copies(sig) {
+    const out = sig.taps.map(q => ({ t: q.t, a: q.a })), B = N / SLICES;
+    for (let s = 0; s < SLICES; s++) {
+      let a = 0; for (let k = s * B; k < (s + 1) * B; k++) a += sig.f[k] * sig.dt;
+      if (Math.abs(a) > 1e-9) out.push({ t: (s + .5) * B * sig.dt, a });
+    }
+    return out;
+  }
+  // What the same tap does to the true arm, in deviations from the point, for comparing with h.
+  function trueTap(which, T = 3) { const th0 = POINTS[which].th; return free(th0, 1, T).map(q => ({ t: q.t, dev: q.th - th0 })) }
+
+  // Stage 4: the upright arm under feedback at the shoulder. lean = theta - pi, r = 0, e = -lean.
+  const KINDS = {
+    P: { name: "P", d: 0, i: 0, lag: 0 }, PD: { name: "PD", d: 1, i: 0, lag: 0 },
+    PID: { name: "PID", d: 1, i: 1, lag: 0 }, LAG: { name: "PID and a muscle lag", d: 1, i: 1, lag: 1 },
+  };
+  // How long a run lasts. Under P below K = 4 the true arm takes its time to settle at a lean.
+  const runLength = (kindName, K) => kindName === "P" && K < 4 ? 30 : 12;
+  function serve(kindName, K, T = runLength(kindName, K), dt = DT) {
+    const kind = KINDS[kindName]; let s = [Math.PI + LEAN0, 0, 0, 0]; // angle, speed, integral of e, u behind the lag
+    const wanted = q => { const e = -(q[0] - Math.PI); return K * e + kind.d * K * TD * -q[1] + kind.i * K / TI * q[2] };
+    const f = q => { const w = wanted(q), u = kind.lag ? q[3] : w; return [q[1], accel(q[0], q[1], u), -(q[0] - Math.PI), kind.lag ? (w - q[3]) / TA : 0] };
+    if (kind.lag) s[3] = wanted(s);
+    const out = [], n = Math.round(T / dt), nb = Math.round(BUMP_AT / dt);
+    let spilledAt = null, peak = 0;
+    for (let i = 0; i <= n; i++) {
+      const t = i * dt, lean = s[0] - Math.PI;
+      if (spilledAt === null && Math.abs(lean) > SPILL) spilledAt = t;
+      if (t >= 7 && t <= 8) peak = Math.max(peak, Math.abs(lean));
+      out.push({ t, lean, th: s[0], u: kind.lag ? s[3] : wanted(s) });
+      if (i === nb) s[1] += BUMP;
+      s = rk4(f, s, t, dt);
+    }
+    const verdict = spilledAt !== null && spilledAt <= 8 ? "spilled" : peak < CALM ? "hired" : "shakes";
+    return { kind: kindName, K, trace: out, spilledAt, peak, verdict };
+  }
+  const VERDICT = { spilled: "Spilled.", hired: "Hired. You start Monday.", shakes: "Held, but not steady in time." };
+
+  // The closed loop's characteristic polynomial, highest power first, and its roots.
+  function closedLoop(kindName, K) {
+    const c = C, w = W2;
+    if (kindName === "P") return [1, c, K - w];
+    if (kindName === "PD") return [1, c + K * TD, K - w];
+    if (kindName === "PID") return [1, c + K * TD, K - w, K / TI];
+    return [TA, 1 + TA * c, c - TA * w + K * TD, K - w, K / TI];
+  }
+  function roots(p) {
+    const c = p.map(v => v / p[0]), n = c.length - 1;
+    const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    const div = (a, b) => { const m = b[0] * b[0] + b[1] * b[1] || 1e-12; return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m] };
+    let z = []; for (let i = 0; i < n; i++) z.push([Math.cos(2 * Math.PI * i / n + .4) * 1.5, Math.sin(2 * Math.PI * i / n + .4) * 1.5]);
+    for (let it = 0; it < 300; it++) z = z.map((zi, i) => {
+      let v = [1, 0]; for (let k = 1; k <= n; k++) { v = mul(v, zi); v = [v[0] + c[k], v[1]] }
+      let q = [1, 0]; z.forEach((zj, j) => { if (j !== i) q = mul(q, [zi[0] - zj[0], zi[1] - zj[1]]) });
+      const d = div(v, q); return [zi[0] - d[0], zi[1] - d[1]];
+    });
+    return z.map(q => [q[0], Math.abs(q[1]) < 1e-7 ? 0 : q[1]]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  }
+  const poles = (kindName, K) => roots(closedLoop(kindName, K));
+
+  globalThis.Arm = { W2, C, TD, TI, TA, SPILL, CALM, BUMP, BUMP_AT, LEAN0, DT, N, SLICES, POINTS, KINDS, VERDICT, free, pair, nearPoint, tankLevel, cylinderLevel, impulse, window3, signal, sum, copies, trueTap, serve, closedLoop, roots, poles, runLength };
+})();
+</script>
+<script>
+// The pictures of lecture 2's explainer: the restaurant, the waiter's room and his cat, the waiter, the head
+// waiter, the diners, a lab bench with a plain arm and a motor, and the notes' cone tank. All flat shapes on a world of 960 by 540.
+// Only pictures: every angle comes from outside. The working arm is one straight piece, turning at (cx, SY).
+(() => {
+  const W = 960, H = 540, FLOOR = 452, SY = 245, AL = 130;
+  const SERIF = '"Playfair Display",Georgia,"Times New Roman",serif', SANS = '"Source Sans 3",system-ui,sans-serif';
+  const INK = "#14171b", COAT = "#1d2126", SHIRT = "#f7f4ec", SKIN = "#eec3a0", HAIR = "#241a12", GOLD = "#d4ad56", SILVER = "#c7ced4", SILVERD = "#8d969e", WINE = "#8e1d33", FIZZ = "#ecca5e", GINGER = "#d9893c";
+  const rect = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h) };
+  const poly = (c, pts, col) => { c.fillStyle = col; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill() };
+  const disc = (c, x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() };
+  const oval = (c, x, y, a, b, col, rot = 0) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, a, b, rot, 0, 7); c.fill() };
+  const stroke = (c, col, w, pts) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke() };
+
+  // Put the world in the middle of whatever size the canvas has. Call done() after drawing.
+  function world(c, w, h, bar) {
+    const s = Math.min(w / W, h / H);
+    c.fillStyle = bar; c.fillRect(0, 0, w, h);
+    c.save(); c.translate((w - W * s) / 2, (h - H * s) / 2); c.scale(s, s);
+    c.beginPath(); c.rect(0, 0, W, H); c.clip();
+    return { s, done: () => c.restore() };
+  }
+
+  // ---------- the room ----------
+  function arch(c, x, y, w, h) { c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath() }
+  const STARS = [[58, 112], [92, 86], [150, 120], [118, 152], [172, 170], [70, 176], [790, 110], [832, 84], [880, 124], [905, 172], [846, 160], [800, 190]];
+  function windowAt(c, x, moon) {
+    const y = 66, w = 150, h = 268;
+    rect(c, x - 12, y + h + 2, w + 24, 9, "#0e2a2e");
+    c.fillStyle = "#0f1f3f"; arch(c, x, y, w, h); c.fill();
+    c.save(); arch(c, x, y, w, h); c.clip();
+    STARS.forEach(p => disc(c, p[0], p[1], 1.3, "#dfe6f5"));
+    if (moon) { disc(c, x + 62, y + 24, 14, "#f4e6b8"); disc(c, x + 57, y + 20, 12, "#0f1f3f") }
+    // the city, flat
+    const seed = [40, 62, 34, 78, 50, 66, 30];
+    seed.forEach((b, i) => { const bx = x + i * 22 - 2; rect(c, bx, y + h - b - 24, 22, b + 24, "#0a1730"); for (let j = 0; j < 3; j++) if ((i + j) % 2) rect(c, bx + 7, y + h - b - 14 + j * 15, 5, 7, "#e7c770") });
+    c.restore();
+    c.strokeStyle = GOLD; c.lineWidth = 4; arch(c, x, y, w, h); c.stroke();
+    stroke(c, GOLD, 2, [[x + w / 2, y], [x + w / 2, y + h]]); stroke(c, GOLD, 2, [[x, y + 112], [x + w, y + 112]]); stroke(c, GOLD, 2, [[x, y + 196], [x + w, y + 196]]);
+    // curtains with a tie-back
+    const drape = (dx, side) => {
+      poly(c, [[dx, 40], [dx + side * 58, 40], [dx + side * 36, 210], [dx + side * 50, 345], [dx, 345]], "#7c1e2c");
+      poly(c, [[dx, 40], [dx + side * 22, 40], [dx + side * 14, 210], [dx + side * 18, 345], [dx, 345]], "#5f1521");
+      stroke(c, GOLD, 5, [[dx, 214], [dx + side * 38, 208]]);
+    };
+    drape(x - 18, 1); drape(x + w + 18, -1);
+    rect(c, x - 28, 30, w + 56, 14, "#a98336"); disc(c, x - 30, 37, 8, GOLD); disc(c, x + w + 30, 37, 8, GOLD);
+    for (let i = 0; i < 7; i++) { c.fillStyle = "#7c1e2c"; c.beginPath(); c.arc(x - 18 + (i + .5) * (w + 36) / 7, 44, (w + 36) / 14, 0, Math.PI); c.fill() }
+  }
+  function chandelier(c, x, t, calm) {
+    const fl = calm ? 0 : .06 * Math.sin(t * 7 + x);
+    const g = c.createRadialGradient(x, 74, 6, x, 74, 190); g.addColorStop(0, `rgba(255,222,160,${.34 + fl})`); g.addColorStop(1, "rgba(255,222,160,0)");
+    c.fillStyle = g; c.fillRect(x - 190, 0, 380, 270);
+    stroke(c, "#a98336", 3, [[x, 0], [x, 56]]);
+    stroke(c, GOLD, 4, [[x - 50, 62], [x - 26, 78], [x, 82], [x + 26, 78], [x + 50, 62]]);
+    oval(c, x, 62, 8, 12, GOLD);
+    for (const dx of [-50, -25, 0, 25, 50]) {
+      const y = dx === 0 ? 60 : Math.abs(dx) === 25 ? 58 : 50;
+      rect(c, x + dx - 2, y, 4, 12, "#f4efe1"); oval(c, x + dx, y - 4, 3, 5 + fl * 12, "#ffd778");
+      poly(c, [[x + dx, 80], [x + dx - 4, 88], [x + dx, 98], [x + dx + 4, 88]], "#dff0f4");
+    }
+  }
+  function floor(c, y0) {
+    const rows = [0, 14, 32, 56, 88], vx = W / 2, top = FLOOR, tile = 60;
+    rows.slice(0, -1).forEach((r, j) => {
+      const a = top + r, b = top + rows[j + 1], ka = 1 + r / 50, kb = 1 + rows[j + 1] / 50;
+      for (let i = -13; i < 13; i++) poly(c, [[vx + i * tile * ka, a], [vx + (i + 1) * tile * ka, a], [vx + (i + 1) * tile * kb, b], [vx + i * tile * kb, b]], (i + j) % 2 ? "#ece4d3" : "#2c2926");
+    });
+    rect(c, 0, FLOOR - 3, W, 4, "#0c2225");
+  }
+  function palm(c, x) {
+    const stem = [[x, FLOOR - 40], [x + 3, 300]];
+    for (const [dx, dy] of [[-62, -6], [-46, -44], [-14, -66], [24, -60], [54, -30], [64, 8], [-56, 32], [50, 38]]) {
+      c.fillStyle = "#1f6b4f"; c.beginPath(); c.moveTo(x + 3, 300); c.quadraticCurveTo(x + dx * .5, 300 + dy * 1.2 - 20, x + dx, 300 + dy); c.quadraticCurveTo(x + dx * .4, 300 + dy * .6 + 8, x + 3, 300); c.fill();
+    }
+    stroke(c, "#4b3a22", 6, stem);
+    poly(c, [[x - 26, FLOOR - 44], [x + 26, FLOOR - 44], [x + 19, FLOOR], [x - 19, FLOOR]], "#a98336");
+    rect(c, x - 28, FLOOR - 48, 56, 7, GOLD);
+  }
+  function stage(c, t, o = {}) {
+    rect(c, 0, 0, W, H, "#1b4a50");
+    for (let x = 200; x < 770; x += 142) { c.strokeStyle = "rgba(212,173,86,.34)"; c.lineWidth = 2; c.strokeRect(x + 16, 66, 110, 270) }
+    rect(c, 0, 0, W, 10, "#a98336"); rect(c, 0, 10, W, 4, "#123439");
+    windowAt(c, 40, true); windowAt(c, 770, false);
+    chandelier(c, 300, t, o.calm); chandelier(c, 660, t, o.calm);
+    // the plaque
+    rect(c, 382, 18, 196, 40, "#0e2a2e"); c.strokeStyle = GOLD; c.lineWidth = 2; c.strokeRect(385, 21, 190, 34);
+    c.fillStyle = GOLD; c.font = `700 25px ${SERIF}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("THE RITZ", 480, 39);
+    // wainscot
+    rect(c, 0, 352, W, FLOOR - 352, "#103135"); rect(c, 0, 350, W, 4, GOLD);
+    for (let x = 12; x < W; x += 120) { c.strokeStyle = "rgba(212,173,86,.3)"; c.lineWidth = 2; c.strokeRect(x, 368, 100, 66) }
+    palm(c, 222);
+    floor(c);
+  }
+  // His room: faded wallpaper, a bare bulb, a wardrobe, and the Ritz far off through the window.
+  function home(c) {
+    rect(c, 0, 0, W, H, "#a89a6e");
+    for (let x = 0; x < W; x += 48) rect(c, x, 0, 22, FLOOR, "rgba(255,255,255,.07)");
+    oval(c, 868, 54, 96, 42, "rgba(70,60,30,.24)"); oval(c, 900, 84, 40, 26, "rgba(70,60,30,.18)");
+    const x = 56, y = 112, w = 176, h = 196;
+    rect(c, x, y, w, h, "#0f1f3f");
+    c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+    disc(c, x + 34, y + 34, 15, "#f4e6b8"); disc(c, x + 28, y + 30, 13, "#0f1f3f");
+    for (const [a, b] of [[70, 20], [104, 44], [150, 26], [16, 70], [160, 62]]) disc(c, x + a, y + b, 1.3, "#dfe6f5");
+    [[0, 58], [28, 84], [132, 70], [156, 96]].forEach(([a, b]) => rect(c, x + a, y + h - b, 30, b, "#0a1730"));
+    rect(c, x + 56, y + 104, 78, h - 104, "#1d2d4f");
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) rect(c, x + 63 + i * 14, y + 136 + j * 18, 7, 10, "#e7c770");
+    c.fillStyle = GOLD; c.font = `700 19px ${SERIF}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("RITZ", x + 95, y + 119);
+    c.restore();
+    c.strokeStyle = "#efe7d2"; c.lineWidth = 8; c.strokeRect(x, y, w, h);
+    stroke(c, "#efe7d2", 4, [[x + w / 2, y], [x + w / 2, y + h]]); stroke(c, "#efe7d2", 4, [[x, y + h / 2], [x + w, y + h / 2]]);
+    rect(c, x - 14, y + h + 4, w + 28, 9, "#d9d0b4");
+    const g = c.createRadialGradient(340, 84, 4, 340, 84, 170); g.addColorStop(0, "rgba(255,226,150,.5)"); g.addColorStop(1, "rgba(255,226,150,0)");
+    c.fillStyle = g; c.fillRect(170, 0, 340, 260);
+    stroke(c, "#2b2622", 2.5, [[340, 0], [340, 70]]); rect(c, 334, 66, 12, 9, "#55493a"); disc(c, 340, 84, 11, "#fff0bd");
+    rect(c, 574, 176, 136, FLOOR - 176, "#5a3a22"); rect(c, 566, 170, 152, 8, "#6d4a2d");
+    c.strokeStyle = "#432a18"; c.lineWidth = 3; c.strokeRect(584, 190, 54, FLOOR - 212); c.strokeRect(646, 190, 54, FLOOR - 212);
+    disc(c, 632, 320, 3.5, GOLD); disc(c, 652, 320, 3.5, GOLD);
+    rect(c, 0, FLOOR - 22, 574, 22, "#d9d0b4"); rect(c, 710, FLOOR - 22, W - 710, 22, "#d9d0b4");
+    rect(c, 0, FLOOR, W, H - FLOOR, "#6b4a2c");
+    for (const b of [12, 34, 60]) rect(c, 0, FLOOR + b, W, 2, "#523720");
+    oval(c, 480, FLOOR + 34, 230, 24, "#7c1e2c"); oval(c, 480, FLOOR + 34, 206, 18, "#94404a");
+    rect(c, 90, 392, 56, 9, "#6d4a2d"); stroke(c, "#6d4a2d", 6, [[98, 400], [90, FLOOR + 4]]); stroke(c, "#6d4a2d", 6, [[138, 400], [146, FLOOR + 4]]);
+  }
+  // The cat, sitting on y. A paw at a point reaches for it, and hooks or shoves whatever is there.
+  function cat(c, x, y, o = {}) {
+    c.strokeStyle = GINGER; c.lineWidth = 8; c.lineCap = "round"; c.beginPath(); c.moveTo(x - 16, y - 6); c.quadraticCurveTo(x - 46, y - 8, x - 38, y - 38); c.stroke();
+    oval(c, x, y - 24, 22, 25, GINGER);
+    for (const k of [-34, -24, -14]) stroke(c, "#a95f20", 3, [[x - 15, y + k], [x - 5, y + k + 2]]);
+    oval(c, x, y - 21, 10, 15, "#f3dcc0");
+    if (o.paw) stroke(c, GINGER, 9, [[x + (o.paw[0] > x ? 14 : -14), y - 34], o.paw]);
+    poly(c, [[x - 15, y - 68], [x - 15, y - 88], [x - 3, y - 74]], GINGER); poly(c, [[x + 15, y - 68], [x + 15, y - 88], [x + 3, y - 74]], GINGER);
+    disc(c, x, y - 62, 18, GINGER);
+    if (o.shock) { disc(c, x - 7, y - 65, 5, "#fff"); disc(c, x + 7, y - 65, 5, "#fff"); disc(c, x - 7, y - 65, 2, INK); disc(c, x + 7, y - 65, 2, INK) }
+    else { disc(c, x - 7, y - 64, 2.8, INK); disc(c, x + 7, y - 64, 2.8, INK); stroke(c, "#a95f20", 2, [[x - 12, y - 69], [x - 3, y - 68]]); stroke(c, "#a95f20", 2, [[x + 3, y - 68], [x + 12, y - 69]]) }
+    poly(c, [[x - 3, y - 58], [x + 3, y - 58], [x, y - 55]], "#7e2f2a");
+    for (const d of [-1, 1]) { stroke(c, "#f3dcc0", 1.2, [[x + d * 8, y - 56], [x + d * 26, y - 59]]); stroke(c, "#f3dcc0", 1.2, [[x + d * 8, y - 54], [x + d * 25, y - 51]]) }
+    if (o.paw) disc(c, o.paw[0], o.paw[1], 7, "#f3dcc0");
+  }
+  function star(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .42 : r; c.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)) } c.closePath(); c.fill() }
+
+  // ---------- the table and its diners ----------
+  function table(c, t, o = {}) {
+    const x = 846, top = 362, shock = o.shock;
+    diner(c, x - 46, top, "lady", shock); diner(c, x + 50, top, "gent", shock);
+    poly(c, [[x - 92, top], [x + 92, top], [x + 108, FLOOR + 10], [x - 108, FLOOR + 10]], "#f7f4ec");
+    for (const dx of [-60, -22, 22, 60]) stroke(c, "#d9d3c4", 2, [[x + dx, top + 3], [x + dx * 1.16, FLOOR + 8]]);
+    rect(c, x - 92, top - 3, 184, 6, "#e8e2d3");
+    // a candle and two glasses
+    rect(c, x - 3, top - 40, 6, 37, "#f4efe1"); oval(c, x, top - 46, 4, 8 + (o.calm ? 0 : Math.sin(t * 9)), "#ffcf66"); rect(c, x - 10, top - 6, 20, 4, GOLD);
+    glass(c, x - 42, top - 3, .85); glass(c, x + 42, top - 3, .85);
+    oval(c, x - 70, top - 3, 15, 3, "#d7dde1"); oval(c, x + 70, top - 3, 15, 3, "#d7dde1");
+  }
+  function diner(c, x, top, who, shock) {
+    if (who === "lady") {
+      poly(c, [[x - 26, top], [x - 20, top - 60], [x + 20, top - 60], [x + 26, top]], "#2e5f8a");
+      rect(c, x - 6, top - 74, 12, 16, SKIN); oval(c, x, top - 88, 18, 21, SKIN);
+      oval(c, x, top - 104, 20, 10, "#6b3a1f");
+      // the hat, and its feather
+      oval(c, x, top - 108, 34, 6, "#7c1e2c"); poly(c, [[x - 15, top - 110], [x + 15, top - 110], [x + 11, top - 128], [x - 11, top - 128]], "#7c1e2c");
+      c.fillStyle = "#e7c770"; c.beginPath(); c.moveTo(x + 10, top - 122); c.quadraticCurveTo(x + 40, top - 150, x + 44, top - 118); c.quadraticCurveTo(x + 28, top - 126, x + 10, top - 118); c.fill();
+      for (let i = -2; i <= 2; i++) disc(c, x + i * 6, top - 62 + (2 - Math.abs(i)) * 2, 2.6, "#f7f4ec");
+    } else {
+      poly(c, [[x - 28, top], [x - 22, top - 60], [x + 22, top - 60], [x + 28, top]], COAT);
+      poly(c, [[x - 8, top - 60], [x + 8, top - 60], [x, top - 34]], SHIRT);
+      rect(c, x - 6, top - 72, 12, 14, SKIN); oval(c, x, top - 88, 19, 21, SKIN);
+      c.fillStyle = "#b9bdc0"; c.beginPath(); c.arc(x, top - 92, 19.5, Math.PI, 0); c.fill(); oval(c, x, top - 104, 9, 5, SKIN);
+      stroke(c, "#b9bdc0", 3, [[x - 10, top - 77], [x, top - 79], [x + 10, top - 77]]);
+    }
+    const ey = top - 90;
+    disc(c, x - 7, ey, shock ? 3 : 2, INK); disc(c, x + 7, ey, shock ? 3 : 2, INK);
+    if (shock) oval(c, x, top - 73, 3.5, 5, "#5a1a1a");
+    else if (who === "lady") stroke(c, "#a33", 2, [[x - 5, top - 76], [x, top - 74], [x + 5, top - 76]]);
+  }
+  // A diner on his way past, whose elbow finds the arm at the moment of the bump.
+  function passer(c, x) {
+    const y = FLOOR;
+    rect(c, x - 16, y - 96, 13, 92, "#39424d"); rect(c, x + 3, y - 96, 13, 92, "#39424d");
+    oval(c, x - 12, y - 4, 13, 5, INK); oval(c, x + 12, y - 4, 13, 5, INK);
+    poly(c, [[x - 25, y - 92], [x - 22, y - 178], [x + 22, y - 178], [x + 25, y - 92]], "#4a5866");
+    poly(c, [[x - 8, y - 178], [x + 8, y - 178], [x, y - 150]], SHIRT);
+    rect(c, x - 6, y - 192, 12, 16, SKIN); oval(c, x, y - 208, 19, 22, SKIN);
+    poly(c, [[x - 20, y - 224], [x + 20, y - 224], [x + 16, y - 244], [x - 16, y - 244]], "#2b2f35"); rect(c, x - 28, y - 226, 56, 5, "#2b2f35");
+    disc(c, x - 7, y - 210, 2, INK);
+    // he is telling a story, and his hand is up at the height of the arm
+    stroke(c, "#4a5866", 14, [[x - 18, y - 170], [x - 49, y - 256]]); disc(c, x - 50, y - 262, 8, SKIN);
+    // napkin still tucked in: he has not noticed
+    poly(c, [[x - 10, y - 172], [x + 10, y - 172], [x + 14, y - 140], [x - 14, y - 140]], "#f7f4ec");
+  }
+  function burst(c, x, y, r) { star(c, x, y, r, "#ffd34d"); star(c, x, y, r * .55, "#fff4c2") }
+
+  // ---------- the people ----------
+  function flute(c, x, y) {
+    c.save(); c.translate(x, y);
+    c.fillStyle = FIZZ; c.beginPath(); c.moveTo(-5.6, -38); c.lineTo(5.6, -38); c.quadraticCurveTo(6, -20, 0, -13); c.quadraticCurveTo(-6, -20, -5.6, -38); c.closePath(); c.fill();
+    for (const [a, b] of [[-2, -22], [2, -28], [-1, -33]]) disc(c, a, b, .9, "#fff6d0");
+    c.strokeStyle = "#eef7f9"; c.lineWidth = 1.6; c.lineCap = "round";
+    c.beginPath(); c.moveTo(-6, -46); c.quadraticCurveTo(-7.5, -18, 0, -12); c.quadraticCurveTo(7.5, -18, 6, -46); c.stroke();
+    c.beginPath(); c.moveTo(0, -12); c.lineTo(0, -2); c.moveTo(-6.5, -1); c.lineTo(6.5, -1); c.stroke();
+    c.restore();
+  }
+  function glass(c, x, y, k = 1, drink = WINE) {
+    c.save(); c.translate(x, y); c.scale(k, k);
+    c.strokeStyle = "#eef7f9"; c.lineWidth = 1.7; c.lineCap = "round";
+    c.fillStyle = drink; c.beginPath(); c.moveTo(-9, -29); c.quadraticCurveTo(-9, -16, 0, -15); c.quadraticCurveTo(9, -16, 9, -29); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(-10, -36); c.quadraticCurveTo(-11, -15, 0, -15); c.quadraticCurveTo(11, -15, 10, -36); c.stroke();
+    c.beginPath(); c.moveTo(0, -15); c.lineTo(0, -2); c.moveTo(-6, -1); c.lineTo(6, -1); c.stroke();
+    c.restore();
+  }
+  function tray(c, hx, hy, th, full) {
+    c.save(); c.translate(hx, hy); c.rotate(-(th - Math.PI));
+    if (full) { flute(c, -30, -15); flute(c, 0, -15); flute(c, 30, -15); star(c, 8, -60, 4.5, "#ffffff") }
+    oval(c, 0, -11, 52, 6, SILVER); rect(c, -52, -12, 104, 3, "#e6ebef");
+    rect(c, -6, -9, 12, 5, SILVERD);
+    c.restore();
+  }
+  function bucket(c, hx, hy) {
+    c.save(); c.translate(hx, hy + 6);
+    // the bottle behind the rim, its foil catching the light, and ice
+    c.save(); c.rotate(.2); rect(c, 3, -6, 13, 34, "#17412d"); rect(c, 5, -20, 9, 16, "#17412d"); rect(c, 4, -24, 11, 9, GOLD); c.restore();
+    poly(c, [[-14, 14], [-8, 4], [0, 12]], "#e8f6fb"); poly(c, [[-4, 14], [3, 6], [8, 14]], "#d4eef6");
+    poly(c, [[-24, 13], [24, 13], [18, 58], [-18, 58]], SILVER);
+    poly(c, [[-24, 13], [-12, 13], [-9, 58], [-18, 58]], "#e3e9ed");
+    rect(c, -26, 10, 52, 5, "#e6ebef"); rect(c, -19, 52, 38, 4, SILVERD);
+    c.strokeStyle = SILVERD; c.lineWidth = 3; c.beginPath(); c.moveTo(-25, 12); c.quadraticCurveTo(0, -30, 25, 12); c.stroke();
+    c.restore();
+  }
+  // Held out he offers the pepper. The mill is as long as the job is hopeless.
+  function mill(c, hx, hy, th) {
+    c.save(); c.translate(hx, hy); c.rotate(-(th - Math.PI / 2));
+    poly(c, [[-7, 26], [7, 26], [11, 40], [-11, 40]], "#5a2f16");
+    poly(c, [[-8, -48], [8, -48], [6, 26], [-6, 26]], "#7a4322"); rect(c, -4, -46, 3, 70, "#935a30");
+    disc(c, 0, -54, 12, "#5a2f16"); disc(c, 0, -68, 6, GOLD);
+    c.restore();
+  }
+  function waiter(c, cx, th, o = {}) {
+    const bx = cx - 36, hip = SY + 92, w = Math.min(1, o.worry || 0), head = SY - 50;
+    // legs and polished shoes
+    rect(c, bx - 21, hip, 18, FLOOR - hip - 6, INK); rect(c, bx + 3, hip, 18, FLOOR - hip - 6, INK);
+    rect(c, bx - 13, hip, 2, FLOOR - hip - 8, "#343941"); rect(c, bx + 11, hip, 2, FLOOR - hip - 8, "#343941");
+    oval(c, bx - 16, FLOOR - 4, 16, 6, "#0b0d0f"); oval(c, bx + 16, FLOOR - 4, 16, 6, "#0b0d0f"); oval(c, bx - 21, FLOOR - 6, 5, 2, "#70767d"); oval(c, bx + 11, FLOOR - 6, 5, 2, "#70767d");
+    // tails of the coat behind
+    poly(c, [[bx - 25, hip - 18], [bx - 32, hip + 44], [bx - 15, hip + 28], [bx - 6, hip - 4]], COAT);
+    // the other arm, bent behind his back, with the napkin
+    stroke(c, COAT, 17, [[bx - 25, SY + 2], [bx - 41, SY + 44], [bx - 22, SY + 66]]);
+    poly(c, [[bx - 54, SY + 34], [bx - 32, SY + 38], [bx - 35, SY + 84], [bx - 54, SY + 76]], SHIRT);
+    stroke(c, "#d9d3c4", 2, [[bx - 45, SY + 38], [bx - 47, SY + 76]]);
+    // shirt, waistcoat and coat
+    poly(c, [[bx - 27, SY - 10], [bx + 27, SY - 10], [bx + 23, hip + 2], [bx - 23, hip + 2]], COAT);
+    poly(c, [[bx - 13, SY - 10], [bx + 13, SY - 10], [bx + 11, hip - 16], [bx - 11, hip - 16]], "#7c1e2c");
+    poly(c, [[bx - 10, SY - 10], [bx + 10, SY - 10], [bx, SY + 34]], SHIRT);
+    for (const k of [44, 60, 76]) disc(c, bx, SY + k, 2.2, GOLD);
+    poly(c, [[bx, SY - 6], [bx - 13, SY - 14], [bx - 13, SY + 3]], "#111"); poly(c, [[bx, SY - 6], [bx + 13, SY - 14], [bx + 13, SY + 3]], "#111"); disc(c, bx, SY - 6, 3, "#111");
+    if (o.rosette) { disc(c, bx - 16, SY + 16, 9, "#7c1e2c"); star(c, bx - 16, SY + 16, 9, GOLD) }
+    // head
+    rect(c, bx - 8, SY - 26, 16, 18, "#dcae8a");
+    oval(c, bx, head, 23, 27, SKIN); oval(c, bx - 23, head + 2, 4, 6, "#dcae8a"); oval(c, bx + 23, head + 2, 4, 6, "#dcae8a");
+    c.fillStyle = HAIR; c.beginPath(); c.moveTo(bx - 24, head - 4); c.quadraticCurveTo(bx - 25, head - 31, bx + 1, head - 31); c.quadraticCurveTo(bx + 26, head - 30, bx + 24, head - 4); c.quadraticCurveTo(bx + 15, head - 20, bx - 4, head - 21); c.quadraticCurveTo(bx - 17, head - 19, bx - 24, head - 4); c.fill();
+    disc(c, bx - 9, head - 2, 2.6 + w * 1.6, INK); disc(c, bx + 9, head - 2, 2.6 + w * 1.6, INK);
+    stroke(c, HAIR, 2.6, [[bx - 15, head - 10 - w * 4 + w * 2], [bx - 4, head - 11 - w * 1]]); stroke(c, HAIR, 2.6, [[bx + 4, head - 11 - w * 1], [bx + 15, head - 10 - w * 4 + w * 2]]);
+    // the moustache, and what his mouth makes of the tray
+    c.fillStyle = HAIR; c.beginPath(); c.moveTo(bx, head + 10); c.quadraticCurveTo(bx - 8, head + 7, bx - 17, head + 13 - w * 3); c.quadraticCurveTo(bx - 8, head + 16, bx, head + 13); c.quadraticCurveTo(bx + 8, head + 16, bx + 17, head + 13 - w * 3); c.quadraticCurveTo(bx + 8, head + 7, bx, head + 10); c.fill();
+    if (o.smile) { c.strokeStyle = "#7e2f2a"; c.lineWidth = 2.4; c.beginPath(); c.arc(bx, head + 13, 8, .25, Math.PI - .25); c.stroke() }
+    else if (w > .5) oval(c, bx, head + 20, 4, 3 + 3 * w, "#5a1a1a");
+    if (w > .7) poly(c, [[bx + 22, head - 16], [bx + 18, head - 8], [bx + 22, head - 4], [bx + 26, head - 8]], "#a8dcf0");
+    // the working arm: one straight piece from the shoulder
+    const dx = Math.sin(th), dy = Math.cos(th), at = l => [cx + l * dx, SY + l * dy];
+    const hand = at(AL);
+    if (o.item === "tray") tray(c, hand[0], hand[1], th, !o.spilled);
+    if (o.item === "bucket") bucket(c, hand[0], hand[1]);
+    if (o.item === "mill") mill(c, hand[0], hand[1], th);
+    stroke(c, COAT, 22, [[cx, SY], at(AL - 26)]);
+    c.lineCap = "butt"; c.strokeStyle = SHIRT; c.lineWidth = 19; c.beginPath(); c.moveTo(...at(AL - 26)); c.lineTo(...at(AL - 12)); c.stroke();
+    disc(c, hand[0], hand[1], 11, "#ffffff");
+    disc(c, cx, SY, 14, "#2a2f36");
+    if (o.tag) { c.fillStyle = o.tagCol || "#fff"; c.font = `700 34px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(o.tag, bx, head - 52) }
+  }
+  function headWaiter(c, x, mood = "neutral") {
+    const y = FLOOR, head = 142;
+    rect(c, x - 20, 330, 18, y - 330 - 6, INK); rect(c, x + 2, 330, 18, y - 330 - 6, INK);
+    oval(c, x - 15, y - 4, 16, 6, "#0b0d0f"); oval(c, x + 15, y - 4, 16, 6, "#0b0d0f");
+    poly(c, [[x - 30, 200], [x + 30, 200], [x + 26, 340], [x + 14, 382], [x - 14, 382], [x - 26, 340]], COAT);
+    poly(c, [[x - 14, 192], [x + 14, 192], [x + 12, 300], [x - 12, 300]], SHIRT);
+    poly(c, [[x, 196], [x - 15, 188], [x - 15, 205]], SHIRT); poly(c, [[x, 196], [x + 15, 188], [x + 15, 205]], SHIRT);
+    stroke(c, "#d9d3c4", 1.5, [[x - 15, 188], [x - 15, 205], [x, 196], [x + 15, 205], [x + 15, 188], [x, 196], [x - 15, 188]]);
+    for (const k of [230, 254, 278]) disc(c, x, k, 2.4, INK);
+    // the arm with the clipboard
+    stroke(c, COAT, 18, [[x + 29, 206], [x + 42, 262], [x + 22, 286]]);
+    c.save(); c.translate(x + 14, 276); c.rotate(-.12); rect(c, -28, -36, 56, 70, "#7a4d29"); rect(c, -23, -29, 46, 58, "#fbf8ef"); rect(c, -9, -40, 18, 8, SILVER);
+    for (let i = 0; i < 4; i++) rect(c, -18, -21 + i * 12, 36, 2.2, "#9aa0a6");
+    c.restore(); disc(c, x + 26, 290, 7, SKIN);
+    // other arm behind
+    stroke(c, COAT, 18, [[x - 29, 206], [x - 38, 268], [x - 24, 300]]);
+    // head, silver hair, a monocle
+    rect(c, x - 8, 170, 16, 24, "#dcae8a"); oval(c, x, head, 25, 31, SKIN);
+    c.fillStyle = "#c3c8cc"; c.beginPath(); c.arc(x, head - 8, 26, Math.PI, 0); c.quadraticCurveTo(x + 8, head - 22, x - 25, head - 2); c.fill();
+    disc(c, x - 10, head - 4, 2.6, INK); disc(c, x + 10, head - 4, 2.6, INK);
+    c.strokeStyle = GOLD; c.lineWidth = 2; c.beginPath(); c.arc(x + 10, head - 4, 8.5, 0, 7); c.stroke(); stroke(c, GOLD, 1.3, [[x + 18, head - 2], [x + 28, head + 34]]);
+    const lb = mood === "frown" ? 2 : mood === "pleased" ? -5 : 0, rb = mood === "frown" ? 2 : mood === "pleased" ? -5 : -7;
+    stroke(c, "#8d9398", 3, [[x - 18, head - 12 + (mood === "frown" ? -3 : 0)], [x - 5, head - 13 + lb]]); stroke(c, "#8d9398", 3, [[x + 5, head - 13 + rb], [x + 18, head - 12 + rb + (mood === "frown" ? -3 : 0)]]);
+    stroke(c, "#8d9398", 3, [[x - 12, head + 12], [x, head + 10], [x + 12, head + 12]]);
+    c.strokeStyle = "#7e2f2a"; c.lineWidth = 2.4; c.beginPath();
+    if (mood === "pleased") c.arc(x, head + 13, 8, .3, Math.PI - .3); else if (mood === "frown") c.arc(x, head + 26, 8, Math.PI + .4, -.4); else { c.moveTo(x - 6, head + 19); c.lineTo(x + 6, head + 19) } c.stroke();
+    if (mood === "shock") oval(c, x, head + 20, 5, 7, "#5a1a1a");
+  }
+  // A speech balloon whose tail points at (px, py). Lines wrap at the width w.
+  function speech(c, x, y, w, text, px, py) {
+    c.font = `600 20px ${SANS}`; c.textAlign = "left"; c.textBaseline = "top";
+    const lines = []; let line = "";
+    for (const word of text.split(" ")) { const t = line ? line + " " + word : word; if (c.measureText(t).width > w - 28) { lines.push(line); line = word } else line = t }
+    lines.push(line);
+    const h = lines.length * 25 + 22;
+    poly(c, [[x + 22, y + h - 2], [x + 58, y + h - 2], [px, py]], "#fbf8ef");
+    c.fillStyle = "#fbf8ef"; c.beginPath(); c.roundRect(x, y, w, h, 14); c.fill();
+    c.fillStyle = INK; lines.forEach((l, i) => c.fillText(l, x + 14, y + 12 + i * 25));
+  }
+  // The notice on an easel, for the opening.
+  function easel(c, x) {
+    stroke(c, "#5a3a1f", 6, [[x - 44, FLOOR], [x - 14, 236]]); stroke(c, "#5a3a1f", 6, [[x + 44, FLOOR], [x + 14, 236]]); stroke(c, "#5a3a1f", 5, [[x, 230], [x, FLOOR - 16]]);
+    rect(c, x - 62, 232, 124, 128, "#f7f4ec"); c.strokeStyle = GOLD; c.lineWidth = 3; c.strokeRect(x - 57, 237, 114, 118);
+    c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 19px ${SERIF}`; c.fillText("WAITER", x, 268); c.fillText("WANTED", x, 292); c.font = `15px ${SERIF}`; c.fillText("steady arm", x, 318); c.fillText("essential", x, 336);
+  }
+
+  // ---------- the glasses, once the tray tips too far ----------
+  function Spill() {
+    const s = { on: false, gl: [], sh: [], pool: 0, landed: false };
+    s.trigger = (cx, th) => {
+      if (s.on) return; s.on = true;
+      const hx = cx + AL * Math.sin(th), hy = SY + AL * Math.cos(th), tilt = -(th - Math.PI), co = Math.cos(tilt), si = Math.sin(tilt);
+      [-30, 0, 30].forEach(d => s.gl.push({ x: hx + d * co + 15 * si, y: hy + d * si - 15 * co, vx: si * 170 + d * 2, vy: -70, r: tilt, w: (d || 12) * .12, dead: false }));
+    };
+    s.step = h => {
+      if (!s.on) return;
+      s.gl.forEach(g => {
+        if (g.dead) return; g.vy += 900 * h; g.x += g.vx * h; g.y += g.vy * h; g.r += g.w * h;
+        if (g.y > FLOOR + 6) { g.dead = true; s.landed = true; s.px = s.px === undefined ? g.x : s.px; for (let i = 0; i < 11; i++) s.sh.push({ x: g.x, y: FLOOR + 6, vx: 300 * (i / 10 - .5) + g.vx * .2, vy: -110 - 150 * ((i * 7) % 11) / 11, l: 1.4, fizz: i % 3 === 0 }) }
+      });
+      s.sh.forEach(q => { q.vy += 900 * h; q.x += q.vx * h; q.y = Math.min(FLOOR + 22, q.y + q.vy * h); if (q.y >= FLOOR + 22) { q.vx *= .7; q.vy = 0 } q.l -= h * .25 });
+      if (s.landed) s.pool = Math.min(1, s.pool + h * 1.1);
+    };
+    s.draw = c => {
+      if (s.pool > 0) oval(c, s.px, FLOOR + 24, 60 * s.pool, 9 * s.pool, FIZZ);
+      s.gl.forEach(g => { if (g.dead) return; c.save(); c.translate(g.x, g.y); c.rotate(g.r); flute(c, 0, 0); c.restore() });
+      s.sh.forEach(q => { if (q.l <= 0) return; c.globalAlpha = Math.min(1, q.l); poly(c, [[q.x, q.y], [q.x + 6, q.y + 1], [q.x + 2, q.y + 6]], q.fizz ? FIZZ : "#e6f4f8"); c.globalAlpha = 1 });
+    };
+    return s;
+  }
+
+  // ---------- the plain arm ----------
+  function lab(c, css) {
+    rect(c, 0, 0, W, H, css.surface);
+    c.strokeStyle = css.grid; c.lineWidth = 1; c.beginPath();
+    for (let x = 40; x < W; x += 40) { c.moveTo(x, 0); c.lineTo(x, H) } for (let y = 20; y < H; y += 40) { c.moveTo(0, y); c.lineTo(W, y) } c.stroke();
+    rect(c, 0, FLOOR, W, H - FLOOR, css.rule);
+  }
+  function torqueArc(c, cx, u, col) {
+    if (Math.abs(u) < .02) return;
+    const a = Math.min(2.6, Math.abs(u) * .45 + .5), R = 42, dir = u > 0 ? -1 : 1, st = -Math.PI / 2;
+    const e = st + dir * a, n = e + dir * Math.PI / 2;
+    c.strokeStyle = col; c.lineWidth = 6; c.lineCap = "round"; c.beginPath(); c.arc(cx, SY, R, st, e, dir < 0); c.stroke();
+    c.fillStyle = col; c.beginPath(); const ex = cx + R * Math.cos(e), ey = SY + R * Math.sin(e); c.moveTo(ex + 15 * Math.cos(n), ey + 15 * Math.sin(n)); c.lineTo(ex + 11 * Math.cos(n + 2.3), ey + 11 * Math.sin(n + 2.3)); c.lineTo(ex + 11 * Math.cos(n - 2.3), ey + 11 * Math.sin(n - 2.3)); c.closePath(); c.fill();
+  }
+  function plainArm(c, cx, th, o, css) {
+    const col = o.col || css.fg;
+    stroke(c, css.muted, 8, [[cx, SY], [cx, FLOOR]]); stroke(c, css.muted, 8, [[cx - 62, FLOOR], [cx + 62, FLOOR]]);
+    const tip = [cx + (AL + 18) * Math.sin(th), SY + (AL + 18) * Math.cos(th)];
+    stroke(c, col, 12, [[cx, SY], tip]); disc(c, tip[0], tip[1], 22, col);
+    disc(c, cx, SY, 25, css.surface); c.strokeStyle = col; c.lineWidth = 6; c.beginPath(); c.arc(cx, SY, 25, 0, 7); c.stroke();
+    c.fillStyle = col; c.font = `700 24px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("M", cx, SY + 1);
+    torqueArc(c, cx, o.u || 0, css.s2);
+    if (o.tag) { c.fillStyle = o.tagCol || col; c.font = `700 34px ${SANS}`; c.fillText(o.tag, cx, 60) }
+  }
+  function ghost(c, cx, th, col) {
+    const L = AL + 12, x = cx + L * Math.sin(th), y = SY + L * Math.cos(th);
+    c.save(); c.setLineDash([14, 11]); c.strokeStyle = col; c.lineWidth = 6; c.lineCap = "butt"; c.beginPath(); c.moveTo(cx, SY); c.lineTo(x, y); c.stroke(); c.setLineDash([]); c.lineWidth = 5; c.beginPath(); c.arc(x, y, 16, 0, 7); c.stroke(); c.restore();
+  }
+
+  // ---------- the notes' cone tank against the cylinder of the width at x0 ----------
+  function tank(c, hTrue, hLin, css, plain, labels) {
+    const fg = plain ? css.fg : INK, base = plain ? 438 : 410, k = 100, cone = 290, cyl = 690, top = 3.5;
+    if (!plain) { rect(c, 0, 0, W, H, "#a89a6e"); for (let x = 0; x < W; x += 48) rect(c, x, 0, 22, H, "rgba(255,255,255,.07)"); rect(c, 0, base + 58, W, H - base - 58, "#6d4a2d"); rect(c, 0, base + 58, W, 5, "#523720"); stroke(c, fg, 5, [[cone, base], [cone, base + 52]]); stroke(c, fg, 6, [[cone - 42, base + 54], [cone + 42, base + 54]]); stroke(c, fg, 3, [[cyl, base], [cyl, base + 52]]); stroke(c, fg, 3, [[cyl - 42, base + 54], [cyl + 42, base + 54]]) } else lab(c, css);
+    const water = plain ? css.s1 : FIZZ, level = h => Math.min(h, top);
+    const fill = (pts, col) => { c.globalAlpha = .75; poly(c, pts, col); c.globalAlpha = 1 };
+    const hT = level(hTrue), hL = level(hLin);
+    fill([[cone, base], [cone - hT * k / 2, base - hT * k], [cone + hT * k / 2, base - hT * k]], water);
+    stroke(c, fg, 5, [[cone - top * k / 2, base - top * k], [cone, base], [cone + top * k / 2, base - top * k]]);
+    fill([[cyl - k / 2, base], [cyl - k / 2, base - hL * k], [cyl + k / 2, base - hL * k], [cyl + k / 2, base]], water);
+    if (!plain) stroke(c, "#b5352f", 6, [[cone + 96, base - top * k - 34], [cone + 3, base - 8]]);
+    c.save(); c.setLineDash([14, 11]); stroke(c, fg, 5, [[cyl - k / 2, base - top * k], [cyl - k / 2, base], [cyl + k / 2, base], [cyl + k / 2, base - top * k]]); c.restore();
+    // the level x0, where the two have the same width
+    c.save(); c.setLineDash([5, 6]); stroke(c, fg, 2, [[cone - 130, base - k], [cyl + 110, base - k]]); c.restore();
+    c.fillStyle = fg; c.font = `600 26px ${SANS}`; c.textAlign = "center"; c.textBaseline = "alphabetic";
+    const ly = plain ? 72 : 46; c.fillText(labels[0], cone - 40, ly); c.fillText(labels[1], cyl, ly);
+    c.font = `600 24px ${SANS}`; c.fillText("x₀", (cone + cyl) / 2, base - k - 10);
+  }
+
+  globalThis.Ritz = { W, H, FLOOR, SY, AL, world, stage, home, cat, speech, table, passer, burst, waiter, headWaiter, easel, Spill, lab, plainArm, torqueArc, ghost, tank, star };
+})();
+</script>
+<script>
+// Lecture 2's explainer: an opening, four stages and an ending. One source and two builds: globalThis.MODE
+// is "room" for the lecture or "student" for after it. Room: one scene at a time, labels only, and the
+// lecturer's keys step through its beats. Student: the same scenes with reading and tasks.
+(() => {
+  const ROOM = globalThis.MODE === "room";
+  const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = id => document.getElementById(id);
+  const css = {};
+  const readCss = () => { const cs = getComputedStyle(document.documentElement); for (const k of ["bg", "surface", "fg", "muted", "rule", "grid", "accent", "s1", "s2", "s3", "s4", "mono"]) css[k] = cs.getPropertyValue("--" + k).trim() };
+  const fit = el => {
+    const r = el.getBoundingClientRect(), d = window.devicePixelRatio || 1, W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+    if (el.width !== W || el.height !== H) { el.width = W; el.height = H }
+    const c = el.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
+    return { c, w: r.width, h: r.height };
+  };
+  const num = (v, d = 2) => (Math.abs(v) >= 1000 ? v.toExponential(1) : v.toFixed(d)).replace("-", "−");
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- the look: lecture 1's tokens, its strip and its boxes ----------
+  document.head.insertAdjacentHTML("beforeend", `<style>
+:root{
+  --bg:#f3f5f6; --surface:#fcfcfb; --fg:#0f1418; --muted:#55606a; --rule:#d6dbdf; --grid:#e4e7ea;
+  --accent:#0f6c74; --accent-soft:#dcefef;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100;
+  --display:"Archivo",system-ui,sans-serif; --body:"Source Sans 3",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace; --maths:"Cambria Math","STIX Two Math","Times New Roman",serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111416; --surface:#1a1a19; --fg:#f0efec; --muted:#b9bdb8; --rule:#30363a; --grid:#262b2e; --accent:#5fc0c8; --accent-soft:#17323a;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111416; --surface:#1a1a19; --fg:#f0efec; --muted:#b9bdb8; --rule:#30363a; --grid:#262b2e; --accent:#5fc0c8; --accent-soft:#17323a;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; color-scheme:dark}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;margin:0;overflow-x:hidden}
+button,input{font:inherit}
+h1{font-family:var(--display);font-size:1.45rem;line-height:1.15;margin:0;text-wrap:balance}
+p{margin:0}
+.m{font-family:var(--maths);padding-right:.05em}.m i,.show i,.eq i,.tbl .l i,.tbl .s i{font-style:italic;padding-right:.05em}
+.m .n,.n{font-style:normal}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);gap:10px;max-width:1900px;margin:0 auto}
+.top{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
+.strip{display:flex;gap:4px;flex:1 1 320px;min-width:0}
+.stage{flex:1;min-width:0;padding:5px 6px;border:0;border-top:4px solid var(--rule);background:none;color:var(--muted);font:500 .85rem var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-align:left}
+.stage.done{border-top-color:var(--accent);color:var(--fg)}
+.stage.now{border-top-color:var(--accent);background:var(--accent-soft);color:var(--fg);font-weight:700}
+.navs{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pos{font:500 .8rem var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.question{font:700 1.2rem/1.2 var(--display);margin:0;text-wrap:balance}
+.main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:12px;min-height:0;min-width:0}
+.left{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}
+.right{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-height:0;min-width:0}
+.box{background:var(--surface);border:1px solid var(--rule);border-radius:4px;position:relative;min-height:0;min-width:0;overflow:hidden}
+.scene{aspect-ratio:16/9;flex:none;max-height:56vh;width:100%}
+.cv{position:relative;flex:none;height:190px;min-width:0}
+body:not(.room)[data-round="3"] .scene{max-height:36vh}
+.cv.tall{height:330px}
+.cv canvas,.scene canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#figs{display:flex;flex-direction:column;gap:10px;min-width:0}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.words{overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.words>*{flex:none}
+.eyebrow{font:500 .76rem var(--mono);color:var(--muted);letter-spacing:.02em}
+#read{display:flex;flex-direction:column;gap:10px;max-width:66ch}
+ol.do{margin:0;padding-left:1.3em;font-weight:600;display:flex;flex-direction:column;gap:2px}
+.task{border-top:1px solid var(--rule);padding-top:9px;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.answer{background:var(--accent-soft);padding:7px 10px;border-radius:3px}
+.aside{color:var(--muted);font-size:.92rem}
+.show{display:block;font-family:var(--maths);font-size:1.08em;padding:2px 0 2px 10px;overflow-x:auto}
+.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.92em;line-height:1.15}
+.frac>span:first-child{border-bottom:1px solid currentColor;padding:0 .2em}
+.frac>span:last-child{padding:0 .2em}
+.mat{display:inline-grid;grid-template-columns:auto auto;gap:0 .6em;vertical-align:middle;border-inline:1px solid currentColor;border-radius:.4em;padding:0 .35em;line-height:1.2;font-style:normal;text-align:center}
+.controls{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.grp{display:flex;flex-direction:column;gap:3px}
+.grp small{color:var(--muted);font-size:.78rem}
+.row{display:flex;gap:5px;flex-wrap:wrap}
+.btn{padding:4px 10px;border:1px solid var(--rule);background:var(--surface);color:var(--fg);border-radius:3px;cursor:pointer;font-size:.92rem}
+.btn:hover{border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.on{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.small{font-size:.84rem;padding:2px 8px}
+.slider{display:grid;grid-template-columns:minmax(6em,auto) minmax(0,1fr) 4.4em;align-items:center;gap:8px}
+.slider label{font:600 .92rem var(--body)}
+.slider output{font:500 .88rem var(--mono);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);min-width:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.readout{font:500 .86rem var(--mono);font-variant-numeric:tabular-nums;padding:4px 2px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble{position:absolute;left:1.5%;top:2%;max-width:44%;background:#fbf8ef;color:#14171b;border-radius:10px;padding:.3em .6em;font:600 clamp(.7rem,1.7cqw,1.5rem)/1.2 var(--body);box-shadow:0 1px 0 rgba(0,0,0,.3)}
+.scene{container-type:inline-size}
+.plainskin .bubble{background:var(--accent-soft);color:var(--fg)}
+.verdict{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);width:max-content;max-width:92%;text-align:center;background:#0e2a2e;color:#f6dd97;border:2px solid #d4ad56;border-radius:4px;padding:.2em .7em;font:700 clamp(.85rem,3cqw,2.6rem)/1.15 "Playfair Display",Georgia,serif}
+.plainskin .verdict{background:var(--surface);color:var(--fg);border-color:var(--accent)}
+.eqs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 16px;padding:8px 12px}
+.eqs .head,.tbl .head{font:600 .78rem var(--display);color:var(--muted)}
+.eq{font-family:var(--maths);font-size:1.08rem;line-height:1.5}
+.eqnote{font-size:.86rem;color:var(--muted)}
+.tbl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:8px 10px;align-items:center}
+.tbl .k{font:600 .78rem var(--display);white-space:nowrap}
+.tbl .l{font-family:var(--maths);font-size:.98rem;line-height:1.35;padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+.tbl .k.on,.tbl .l.on{background:var(--accent-soft)}
+.tbl .s{grid-column:3;grid-row:2/6;font-family:var(--maths);font-size:1.3rem;padding-left:12px;border-left:1px solid var(--rule);align-self:stretch;display:flex;align-items:center}
+body:not(.room) .tbl{grid-template-columns:auto minmax(0,1fr)}
+body:not(.room) .tbl .s{grid-column:1/-1;grid-row:auto;border-left:0;padding-left:0;order:2}
+body:not(.room) .tbl .h3{grid-column:1/-1;order:1;margin-top:6px}
+.tbl>*{min-width:0}
+body.room:not(.showeq) #eqs,body.room:not(.showeq) .tbl{visibility:hidden}
+.tbl{overflow-x:auto}
+.dt{position:relative;display:inline-block}
+.dt::after{position:absolute;left:0;right:0;top:-.42em;text-align:center;font-style:normal;content:"\\02D9"}
+.dt.two::after{content:"\\00A8"}
+.loop{display:block;width:100%;height:auto}
+.loop rect{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.loop line,.loop path,.loop circle{stroke:var(--fg);stroke-width:1.6;fill:none}
+.loop .arrow{fill:var(--fg);stroke:none}
+.loop text{fill:var(--fg);font:600 15px var(--display)}
+.loop text.sig{font:italic 600 17px var(--maths)}
+.loop text.sm{font:400 13px var(--body);fill:var(--muted)}
+.loop text.b{font:600 16px var(--maths)}
+.loopnote{font-size:.86rem;padding:0 12px 8px;color:var(--muted)}
+.card{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.card div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline}
+.card b{font:700 1rem var(--display);color:var(--accent);white-space:nowrap}
+html:has(body.room){font-size:clamp(14px,min(1.45vw,2.5vh),40px)}
+body.room{font-size:1rem;padding-block:.5rem}
+.room .stage{font-size:1rem;padding:.3rem .5rem}
+.room .question{font-size:1.75rem}
+.room .main{grid-template-columns:minmax(0,1.42fr) minmax(0,1fr)}
+.room .left,.room #figs{height:100%}
+.room .left{overflow:hidden}
+.room .scene{flex:1 1 0;aspect-ratio:auto;max-height:none;min-height:0}
+.room .right{display:block;min-height:0;overflow:hidden}
+.room .cv,.room .cv.tall{flex:1 1 0;height:auto;min-height:0}
+.room .pair{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr)}
+.room .pair .cv{height:auto}
+.room[data-round="4"] .main{grid-template-columns:minmax(0,1.05fr) minmax(0,1.25fr)}
+.room .controls{flex:none;gap:.45rem;padding:.45rem .7rem}
+.room .row{gap:.4rem}
+.room .btn{font-size:1.12rem;padding:.42rem .85rem;min-height:2.6rem}
+.room .btn.small{font-size:.9rem;padding:.2rem .5rem;min-height:0}
+.room .grp small{font-size:.85rem}
+.room .slider label{font-size:1.12rem}
+.room .slider output{font-size:1.15rem}
+.room input[type=range]{height:2.2rem}
+.room input[type=range]::-webkit-slider-thumb{transform:scale(1.5)}
+.room .readout{font-size:1.1rem;flex:none}
+.room .eq{font-size:1.3rem}
+.room .eqnote,.room .loopnote{font-size:1rem}
+.room .tbl .l{font-size:.92rem;line-height:1.2}
+.room .tbl{padding:.3rem .6rem;gap:0 .6rem}
+.room .tbl .k,.room .tbl .head,.room .eqs .head{font-size:.86rem}
+.room .tbl .s{font-size:1.4rem}
+.room .loop{max-height:18vh}
+.room .loopnote{padding-bottom:.3rem}
+.room[data-round="2"] .pair{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+.room[data-round="4"] .readout{white-space:nowrap}
+.room .card{font-size:1.35rem;gap:1rem;justify-content:center;flex:1}
+.room .card b{font-size:1.35rem}
+.room .pos{font-size:.9rem}
+@media (max-width:900px){
+  html,body{height:auto}
+  .app{height:auto}
+  .main,.room .main{grid-template-columns:minmax(0,1fr)}
+  .left,.room .left{overflow:visible;height:auto}
+  .right,.room .right{grid-template-rows:auto auto;display:grid;overflow:visible}
+  .words{overflow:visible}
+  .right>.controls{order:-1}
+  .scene,.room .scene{flex:none;aspect-ratio:16/9;max-height:none}
+  .room #figs{height:auto}
+  .room .cv,.room .cv.tall{flex:none;height:230px}
+  .room .pair{flex:none;grid-template-rows:auto}
+  .room .pair .cv{height:230px}
+  .room[data-round="4"] .main{grid-template-columns:minmax(0,1fr)}
+  .room[data-round="2"] .pair{grid-template-rows:auto}
+  .room[data-round="4"] .readout{white-space:pre-wrap}
+  .pair{grid-template-columns:minmax(0,1fr)}
+  .tbl,.room .tbl{grid-template-columns:auto minmax(0,1fr)}
+  .tbl .s{grid-column:1/-1;grid-row:auto;border-left:0;padding-left:0;order:2}
+  .tbl .h3{grid-column:1/-1;order:1;margin-top:6px}
+  .stage{font-size:.72rem;padding:4px 3px}
+  .eqs{grid-template-columns:minmax(0,1fr)}
+}
+</style>`);
+  if (ROOM) { document.body.classList.add("room"); document.documentElement.dataset.theme = "light" }
+
+  // ---------- the page ----------
+  const LEFT = `<div class="box scene" id="sceneBox"><canvas id="scene" aria-label="The scene running"></canvas><div class="bubble" id="bubble" hidden></div><div class="verdict" id="verdict" hidden></div></div>`;
+  document.body.insertAdjacentHTML("afterbegin", `<div class="app">
+  <div class="top"><div class="strip" id="strip"></div>
+    <div class="navs"><span class="pos" id="pos"></span><button class="btn" id="skinW" type="button">Waiter</button><button class="btn" id="skinA" type="button">Arm and motor</button>
+    <button class="btn" id="prev" aria-label="Previous step" type="button">←</button><button class="btn primary" id="next" aria-label="Next step" type="button">→</button></div></div>
+  <p class="question" id="question"></p>
+  <div class="main">${ROOM
+      ? `<div class="left">${LEFT}<div class="box controls" id="ctrls"></div></div><div class="right"><div id="figs"></div></div>`
+      : `<div class="left">${LEFT}<div id="figs"></div></div><div class="right"><div class="box words"><div class="eyebrow" id="count"></div><h1 id="title"></h1><div id="read"></div></div><div class="box controls" id="ctrls"></div></div>`}
+  </div></div>`);
+
+  // ---------- small helpers: the maths as text, the task form, the controls ----------
+  // Inline maths in prose is written ‹...›. One rule sets all maths: letters italic; digits, operators, Δ, π, sin and words upright.
+  const m = s => `<span class="m">${s}</span>`;
+  const prose = html => html.replace(/‹([^›]+)›/g, (_, s) => m(s));
+  const WORDS = new Set(["so", "is", "in", "of"]);
+  function typeset(root) {
+    root.querySelectorAll(".m,.show,.eq,.tbl .l,.tbl .s").forEach(el => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+      while (walk.nextNode()) if (walk.currentNode.parentElement.tagName !== "I") nodes.push(walk.currentNode);
+      nodes.forEach(n => {
+        const html = n.data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/[A-Za-zα-ω]+/g, w => w.length > 2 || WORDS.has(w) || w === "π" ? w : [...w].map(ch => `<i>${ch}</i>`).join(""));
+        if (html === n.data) return;
+        const t = document.createElement("template"); t.innerHTML = html; n.replaceWith(t.content);
+      });
+    });
+  }
+  const sub = (a, b) => `${a}<sub>${b}</sub>`;
+  const frac = (a, b) => `<span class="frac"><span>${a}</span><span>${b}</span></span>`;
+  const d1 = a => `<span class="dt">${a}</span>`, d2 = a => `<span class="dt two">${a}</span>`;
+  const w0 = `ω${"<sub>0</sub>"}`;
+  const GR = sub("G", "R"), GP = sub("G", "P"), G0 = sub("G", "0"), Td = sub("T", "d"), Ti = sub("T", "i"), Ta = sub("T", "a");
+  const mat = (a, b, c, d) => `<span class="mat"><span>${a}</span><span>${b}</span><span>${c}</span><span>${d}</span></span>`;
+  const task = (actions, ask, answer) => `<div class="task"><ol class="do">${actions.map(a => `<li>${a}</li>`).join("")}</ol><p class="ask">${ask}</p><button class="btn small" data-answer type="button">Show the answer</button><div class="answer" hidden>${answer}</div></div>`;
+  const show = s => `<div class="show">${s}</div>`;
+
+  const ctrls = () => $("ctrls");
+  function group(label, names, get, set) {
+    const d = document.createElement("div"); d.className = "grp";
+    d.innerHTML = `${label ? `<small>${label}</small>` : ""}<div class="row">${names.map(([k, t]) => `<button class="btn" type="button" data-k="${k}">${t}</button>`).join("")}</div>`;
+    const bs = [...d.querySelectorAll("button")], mark = () => bs.forEach(b => b.classList.toggle("on", b.dataset.k === String(get())));
+    bs.forEach(b => b.onclick = () => { set(b.dataset.k); mark(); blur(b) });
+    mark(); ctrls().appendChild(d); return mark;
+  }
+  function slider(label, id, min, max, step, get, set, out) {
+    const d = document.createElement("div"); d.className = "grp";
+    d.innerHTML = `<div class="slider"><label for="${id}" id="${id}L">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${get()}"><output id="${id}O"></output></div>`;
+    const inp = d.querySelector("input"), o = d.querySelector("output"), sync = () => { inp.value = get(); o.textContent = out(+inp.value) };
+    inp.oninput = () => { set(+inp.value); o.textContent = out(+inp.value) };
+    inp.onpointerup = () => blur(inp);
+    sync(); ctrls().appendChild(d); return sync;
+  }
+  function playRow(extra = "") {
+    const d = document.createElement("div"); d.className = "row";
+    d.innerHTML = `<button class="btn primary" type="button" id="bStart">Start</button><button class="btn" type="button" id="bPause">Pause</button>${extra}`;
+    ctrls().appendChild(d);
+    $("bStart").onclick = () => { start(); blur($("bStart")) };
+    $("bPause").onclick = () => { pause(); blur($("bPause")) };
+  }
+  // In the room a key must always mean its key, so nothing keeps the focus.
+  const blur = el => { if (ROOM) el.blur() };
+
+  // ---------- plots ----------
+  const FS = (h, lo = 11, hi = 14) => ROOM ? clamp(h / 13, 13, 22) : clamp(h / 18, lo, hi);
+  function linePlot(el, o) {
+    const { c, w, h } = fit(el); c.clearRect(0, 0, w, h);
+    const fs = FS(h), L = fs * 3, R = w - fs * .6, T = fs * 1.6, B = h - fs * 1.5, X = t => L + (R - L) * t / o.T, Y = v => B - (B - T) * (clamp(v, o.lo, o.hi) - o.lo) / (o.hi - o.lo);
+    c.font = `${fs * .85}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText(o.title, L, T - 3);
+    if (o.band) { c.fillStyle = css.s3; c.globalAlpha = .16; c.fillRect(X(o.band[0]), T, X(o.band[1]) - X(o.band[0]), B - T); c.globalAlpha = 1 }
+    c.textAlign = "right"; c.textBaseline = "middle";
+    for (const v of o.ticks) { c.strokeStyle = v === 0 ? css.muted : css.grid; c.lineWidth = 1; c.beginPath(); c.moveTo(L, Y(v)); c.lineTo(R, Y(v)); c.stroke(); c.fillStyle = css.muted; c.fillText(String(v).replace("-", "−"), L - 4, Y(v)) }
+    for (const hl of o.lines || []) { c.save(); c.setLineDash([5, 5]); c.strokeStyle = hl.col; c.lineWidth = 1.5; c.beginPath(); c.moveTo(L, Y(hl.v)); c.lineTo(R, Y(hl.v)); c.stroke(); c.restore() }
+    c.textAlign = "center"; c.textBaseline = "top"; c.fillStyle = css.muted;
+    const every = o.T > 20 ? 5 : o.T > 6 ? 2 : 1; for (let t = 0; t <= o.T; t += every) c.fillText(t + (t === 0 ? " s" : ""), X(t), B + 2);
+    for (const s of o.series) {
+      c.strokeStyle = s.col; c.lineWidth = (s.w || 2.4) * (ROOM ? 1.3 : 1); c.setLineDash(s.dash || []); c.lineJoin = "round"; c.beginPath(); let on = false;
+      for (const p of s.pts) { const off = !isFinite(p[1]) || p[1] > o.hi || p[1] < o.lo; if (off) { on = false; continue } on ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1])); on = true }
+      c.stroke(); c.setLineDash([]);
+    }
+    if (o.cursor !== undefined) { c.strokeStyle = css.accent; c.lineWidth = 1.6; c.beginPath(); c.moveTo(X(o.cursor), T); c.lineTo(X(o.cursor), B); c.stroke() }
+  }
+  function polePlot(el, sets, title) {
+    const { c, w, h } = fit(el); c.clearRect(0, 0, w, h);
+    const fs = FS(h), top = fs * 1.7, bot = h - fs * .4, s = Math.min((w - 12) / 16, (bot - top) / 14), ox = w - 12 - 3.6 * s, oy = (top + bot) / 2, X = v => ox + v * s, Y = v => oy - v * s;
+    c.fillStyle = css.s2; c.globalAlpha = .2; c.fillRect(ox, top, w - ox, bot - top); c.globalAlpha = 1;
+    c.font = `${fs * .85}px ${css.mono}`; c.fillStyle = css.muted; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText(title, 8, top - 3);
+    c.strokeStyle = css.fg; c.lineWidth = 1; c.beginPath(); c.moveTo(4, oy); c.lineTo(w - 4, oy); c.moveTo(ox, top); c.lineTo(ox, bot); c.stroke();
+    c.textAlign = "center"; c.textBaseline = "top"; for (const v of [-10, -5, 2]) { c.beginPath(); c.moveTo(X(v), oy - 4); c.lineTo(X(v), oy + 4); c.stroke(); if (X(v) > 4) c.fillText(String(v).replace("-", "−"), X(v), oy + 5) }
+    for (const set of sets) {
+      c.strokeStyle = set.col; c.lineWidth = ROOM ? 4.5 : 3; c.lineCap = "round"; const r = ROOM ? 9 : 6;
+      for (const p of set.poles) { const x = clamp(X(p[0]), 8, w - 8), y = clamp(Y(p[1]), top + 8, bot - 8); c.beginPath(); c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x + r, y - r); c.lineTo(x - r, y + r); c.stroke() }
+    }
+  }
+  const polesText = ps => {
+    const seen = []; ps.forEach(p => { if (p[1] < 0) return; seen.push(p[1] ? `${num(p[0])} ± ${num(p[1])}j` : num(p[0])) });
+    return seen.join(",  ");
+  };
+
+  // ---------- the state every round shares ----------
+  let skin = "waiter", S = null, beat = 0;
+  const clock = { t: 0, T: 1, state: "idle" };
+  const reset = () => { clock.t = 0; clock.state = "idle"; S.reset && S.reset(); syncPause() };
+  const start = () => { if (!S.T) return; reset(); clock.T = S.T(); clock.state = "run"; S.started && S.started() };
+  const pause = () => { if (clock.state === "run") clock.state = "pause"; else if (clock.state === "pause") clock.state = "run"; syncPause() };
+  const syncPause = () => { const b = $("bPause"); if (b) b.textContent = clock.state === "pause" ? "Go on" : "Pause" };
+  const say = text => { const b = $("bubble"); if (b.textContent !== (text || "")) b.textContent = text || ""; b.hidden = !text };
+  const announce = text => { const v = $("verdict"); if (v.textContent !== (text || "")) v.textContent = text || ""; v.hidden = !text };
+  const skinned = (w, a) => skin === "waiter" ? w : a;
+  // The story's line for what is set up now, or the plain line under the plain pictures: the question, and a bubble before and after a run.
+  const tell = (q, plainQ, before, after, plainBefore = "", plainAfter = "") => {
+    const el = $("question"), text = skinned(q, plainQ); if (el.textContent !== text) el.textContent = text;
+    say(clock.state === "idle" ? skinned(before, plainBefore) : clock.state === "done" ? skinned(after, plainAfter) : "");
+  };
+  const stageFor = c => { if (skin === "waiter") Ritz.stage(c, performance.now() / 1000, { calm: CALM }); else Ritz.lab(c, css) };
+  const homeFor = (c, o = {}) => { if (skin !== "waiter") return Ritz.lab(c, css); Ritz.home(c); Ritz.cat(c, 118, 392, o) };
+  const armAt = (c, cx, th, o) => { if (skin === "waiter") Ritz.waiter(c, cx, th, o); else Ritz.plainArm(c, cx, th, o, css) };
+  const ghostCol = () => skinned("#ffe08f", css.s1);
+  const CX = 480;
+
+  // ---------- the opening ----------
+  const OPENING = {
+    short: "Opening", title: "The Ritz is hiring", question: "Help the waiter get a job at the Ritz.", part: 1,
+    read: () => `<p>Our waiter wants a job at the Ritz. The head waiter sets him one test. He must carry a tray of the best champagne above his head, on a straight arm, through a full dining room. If he spills a drop, there is no job.</p>
+      <p>He cannot afford champagne. So he goes home to practise with what he has: a bucket, and a bottle of ginger beer with kitchen foil round its neck.</p>
+      <p>His arm stays straight and turns only at the shoulder. Its angle ${m("θ")} is measured from hanging. The control signal ${m("u")} is the torque at the shoulder divided by the arm's moment of inertia, and the measurement signal ${m("y")} is the angle.</p>
+      ${show(`${d2("θ")} + c${d1("θ")} + ${w0}<sup>2</sup> sin θ = u`)}
+      <p>Everywhere here, ${m(`${w0}<sup>2</sup> = 4`)} and ${m("c = 0.3")}. Held low he carries the bucket. Held high he carries a tray of glasses, which spills when the arm tips 0.45 rad from upright.</p>
+      <p>The buttons at the top swap the story for a plain arm with a motor at the shoulder. The maths is the same. The arrow keys step between stages, Space starts or pauses a run, F is full screen.</p>
+      <p>A scene does not start by itself. Each task says what to press, and asks you what you saw.</p>`,
+    figs: () => `<div class="box card"><div><b>1 State</b><span>He copies his twin. What did he miss?</span></div><div><b>2 Linearisation</b><span>His notebook: a simple rule for each way of holding it.</span></div><div><b>3 Transfer function</b><span>The cat: one swat tells him the rest.</span></div><div><b>4 Block diagrams</b><span>The audition: how hard should he push back?</span></div></div>`,
+    mount() { },
+    set(p) { Object.assign(this, p) },
+    scene(c) {
+      const asks = this.part === 1;
+      stageFor(c); if (skin === "waiter") { Ritz.easel(c, 660); Ritz.table(c, performance.now() / 1000, { calm: CALM }); Ritz.headWaiter(c, 118, "neutral") }
+      armAt(c, CX + 20, asks ? Math.PI : 0, asks ? { item: "tray", worry: .8 } : {});
+      if (skin === "waiter") Ritz.speech(c, 168, 66, 256, asks ? "Carry a tray of our best champagne above your head, through a full dining room. Spill a drop and there is no job." : "So. You would like to work at the Ritz.", 138, 138);
+      tell(asks ? "To get the job: champagne above his head, through a full dining room." : "Help the waiter get a job at the Ritz.", "One arm, one motor.", "", "", "One arm, one motor.");
+    },
+  };
+
+  // ---------- stage 1: state, copying his twin ----------
+  const R1 = {
+    short: "1 State", title: "Copying his twin", question: "",
+    same: false, tr: null,
+    read: () => `<p>His twin comes round to help, and he copies him. They stand side by side, each with a bucket at 0.9 rad, and let their arms go limp at the same moment. He is A and his twin is B.</p>` +
+      task(["Press <b>Same angle only</b>.", "Before you press Start, decide whether A and B will move together.", "Press <b>Start</b> and watch until it stops at 10 s."], "Did they stay together? What was different when they were let go?",
+        `No. They had the same angle, but B was already moving at 2.2 rad/s and A was at rest. B swings up to 1.49 rad, while A never passes 0.90 rad. They get as far as 1.28 rad apart.`) +
+      task(["Press <b>Same angle and speed</b>.", "Press <b>Start</b> and watch until it stops at 10 s."], "How far apart do A and B get? What does that say about what the arm remembers?",
+        `Not at all. The two curves lie on top of each other for the whole run. With no control signal, angle and speed together fix everything that follows. With a control signal, you also need what it will be. You need nothing else from the past, so the arm remembers exactly two numbers.`) +
+      `<p>He copied the angle and failed to copy the speed. Angle and speed are the two numbers the arm remembers, and they are the <b>state</b>. Write ${m(`x<sub>1</sub> = θ`)} and ${m(`x<sub>2</sub> = ${d1("θ")}`)}. The model then gives each state's rate of change from the state and ${m("u")}, and the measurement signal from the state:</p>
+      ${show(`${d1("x")}<sub>1</sub> = x<sub>2</sub>, &nbsp; ${d1("x")}<sub>2</sub> = −${w0}<sup>2</sup> sin x<sub>1</sub> − c x<sub>2</sub> + u, &nbsp; y = x<sub>1</sub>`)}
+      <p>In general ${m(`${d1("x")} = f(x, u), y = g(x, u)`)}, where ${m("x")} is a vector with ${m("n")} entries. The right sides use ${m("x")} and ${m("u")} and never ${m("y")}.</p>
+      <p>A linear process has ${m(`${d1("x")} = Ax + Bu, y = Cx + Du`)}. This arm is not linear, because of ${m("sin x<sub>1</sub>")}. His notebook deals with that next.</p>`,
+    figs: () => `<div class="box cv"><canvas id="p1" aria-label="Angles of the arms A and B against time"></canvas></div><div class="readout" id="ro"></div>`,
+    mount() {
+      this.markCase = group(ROOM ? "" : "The two arms", [["0", "Same angle only"], ["1", "Same angle and speed"]], () => this.same ? "1" : "0", v => { this.same = v === "1"; reset() });
+      playRow();
+    },
+    set(p) { if (p.same !== undefined) this.same = p.same; this.markCase && this.markCase() },
+    reset() { this.tr = Arm.pair(this.same) },
+    T: () => 10,
+    scene(c) {
+      const i = Math.round(clock.t / Arm.DT), a = this.tr.a[i], b = this.tr.b[i];
+      homeFor(c, { shock: clock.state === "done" && !this.same });
+      armAt(c, 390, a.th, { item: "bucket", tag: "A", tagCol: skinned("#8fc4ff", css.s1), col: css.s1 });
+      armAt(c, 730, b.th, { item: "bucket", tag: "B", tagCol: skinned("#ffb08a", css.s2), col: css.s2 });
+      if (this.same) tell("Now he copies the angle and the speed. Will they move together?", "Same angle and same speed, let go together. Do they do the same thing?", "Again. Watch closely.", "Two numbers fix it.", "Same angle. Same speed.", "Two numbers fix it.");
+      else tell("He copies his twin's angle exactly. Will they move together?", "Two arms at the same angle, let go together. Do they do the same thing?", "Same angle as you. Watch.", "Your bucket was already moving!", "Same angle. Same arm.", "B was already moving.");
+    },
+    plots() {
+      const n = Math.round(clock.t / Arm.DT), stride = 8, pts = tr => { const o = []; for (let i = 0; i <= n; i += stride) o.push([tr[i].t, tr[i].th]); return o };
+      linePlot($("p1"), { T: 10, lo: -1.7, hi: 1.7, ticks: [-1, 0, 1], title: "angle θ (rad): A blue, B orange", series: [{ pts: pts(this.tr.a), col: css.s1, w: 3.4 }, { pts: pts(this.tr.b), col: css.s2, dash: this.same ? [8, 8] : [] }] });
+      const a = this.tr.a[n], b = this.tr.b[n];
+      $("ro").textContent = `A: angle ${num(a.th)}, speed ${num(a.om)}   B: angle ${num(b.th)}, speed ${num(b.om)}`;
+    },
+  };
+
+  // ---------- stage 2: linearisation, his notebook ----------
+  const ITEM = { down: "bucket", side: "mill", up: "tray" };
+  const R2 = {
+    short: "2 Linearisation", title: "His notebook", question: "",
+    which: "down", v: 0.2, run: null, spill: null,
+    read: () => `<p>A bucket is cheap and the real tray is not, so he wants to know what his arm will do before he tries it. He writes a simple rule in his notebook for each way of holding it. The dashed arm is what the notebook predicts, and the solid arm is what really happens. He starts with the bucket hanging.</p>
+      <p>A <b>stationary point</b> is a state and control signal ${m(`(x<sub>0</sub>, u<sub>0</sub>)`)} where nothing changes, so ${m(`f(x<sub>0</sub>, u<sub>0</sub>) = 0`)}. Hanging at rest is one, with ${m(`θ = 0, u<sub>0</sub> = 0`)}. Near it ${m("sin θ")} is close to ${m("θ")}, and that gives a linear model in the deviations from the point, ${m(`Δθ = θ`)} and ${m(`Δu = u − u<sub>0</sub>`)}:</p>
+      ${show(`Δ${d2("θ")} + c Δ${d1("θ")} + ${w0}<sup>2</sup> Δθ = Δu`)}
+      <p>The small plot shows why. The curve is the term ${m(`−${w0}<sup>2</sup> sin θ`)}, and the straight line is its tangent at the point. The linear model uses the tangent in place of the curve.</p>` +
+      task(["Press <b>Hanging</b>. Drag <b>How far from the point</b> to 0.20.", "Press <b>Start</b> and watch until it stops at 12 s."], "How far apart do the true arm and the dashed one get?",
+        `By at most 0.002 rad, which you cannot see. Near the point the model is good.`) +
+      task(["Stay on <b>Hanging</b>. Before you start, decide whether a straight line can follow the sine as far as 2.0 rad.", "Drag <b>How far from the point</b> to 2.00.", "Press <b>Start</b> and watch until it stops."], "What happens to the agreement?",
+        `They part, by as much as 1.22 rad, because the sine is well below its tangent there. The true arm swings more slowly than the model says. From 1.00 the largest gap is 0.16 rad. A linear model is true only near its own point.`) +
+      `<p>Now he lifts a tray of his landlady's glasses, filled with ginger beer. Upright at rest is also a stationary point, with ${m(`θ = π, u<sub>0</sub> = 0`)}. Here ${m("sin θ")} is close to ${m("−Δθ")}, so one sign changes:</p>
+      ${show(`Δ${d2("θ")} + c Δ${d1("θ")} − ${w0}<sup>2</sup> Δθ = Δu`)}` +
+      task(["Press <b>Upright</b>. Drag <b>How far from the point</b> to 0.05.", "Press <b>Start</b>. Note the time when the distance on the plot passes 0.45 rad. With the waiter, that is when the glasses fall.", "Watch until it stops at 12 s, and read the readout under the plot."], "How good was the model when the tray spilled? What do the true arm and the model do by 12 s?",
+        `The tray spills at 1.53 s, when arm and model are still 0.002 rad apart. So the model predicts the fall. They are 0.1 rad apart by about 2.2 s. After that the true arm falls and swings about hanging, 2.69 rad from upright at 12 s. The model's angle grows without end, to about ‹1.3 × 10<sup>8</sup>› rad. It has left the region where it is true.`) +
+      `<p>The method in general. For ${m(`${d1("x")} = f(x, u)`)}, keep the first-order terms of the Taylor expansion at the point. The term ${m(`f(x<sub>0</sub>, u<sub>0</sub>)`)} is zero there. With ${m(`Δx = x − x<sub>0</sub>`)} and ${m(`Δu = u − u<sub>0</sub>`)}:</p>
+      ${show(`f(x, u) ≈ ∂/∂x f(x<sub>0</sub>, u<sub>0</sub>) Δx + ∂/∂u f(x<sub>0</sub>, u<sub>0</sub>) Δu`)}
+      ${show(`Δ${d1("x")} = A Δx + B Δu, &nbsp; Δy = C Δx + D Δu`)}<p>Here ${m(`Δy = y − y<sub>0</sub>`)}, with ${m(`y<sub>0</sub> = g(x<sub>0</sub>, u<sub>0</sub>)`)}, and ${m("C")} and ${m("D")} come from expanding ${m("g")} in the same way. Each row of ${m("A")} belongs to one entry of ${m("f")}, and each column to one entry of ${m("x")}.</p>
+      <p>For the arm only one entry differs between the two points. Hanging, ${m(`A = ${mat("0", "1", "−4", "−0.3")}`)}. Upright, ${m(`A = ${mat("0", "1", "4", "−0.3")}`)}. The first swings and the second falls.</p>` +
+      task([`He tries offering the pepper with his arm held out, which needs a steady torque. ${m(`u<sub>0</sub> = ${w0}<sup>2</sup> = 4`)} makes ${m(`f(x<sub>0</sub>, u<sub>0</sub>) = 0`)} at ${m("θ = π/2")}. The tangent there is flat, so predict what the dashed arm does.`, "Press <b>Held out</b>. Drag <b>How far from the point</b> to 0.50.", "Press <b>Start</b> and watch until it stops at 12 s."], "What does the model do? What does the true arm do?",
+        `The model stays at 0.50 rad, since the flat tangent gives no term in ${m("Δθ")}. The true arm does not stay. The torque of 4 is at least as large as gravity's pull at every angle, so the arm is always driven the same way and goes round and round, to 106 rad at 12 s. From 0.10 it takes longer to get going, and reaches 52.7 rad.`) +
+      task(["Press <b>Other process: cone</b>. He pours ginger beer into a tall conical glass while his twin drinks from it through a straw, at the same rate, so the level holds at 1. The tank is a cone, with volume " + m("V = π h<sup>3</sup>/12") + " and " + m("u<sub>0</sub> = q<sub>out</sub>") + ". Extra inflow is how much faster he pours than his twin drinks.", "Drag <b>Extra inflow</b> to 0.05, press <b>Start</b>, and read the two levels when the time reaches 1 s. Press Pause to read them.", "Drag <b>Extra inflow</b> to 0.20, press <b>Start</b>, and read them at 8 s."], "Where do the true tank and its linear model agree, and why do they part?",
+        `After 1 s at 0.05, the levels are 1.060 and 1.064. After 8 s at 0.20, they are 1.92 and 3.04. The true level obeys ${m(`${d1("h")} = 4 Δu/(π h<sup>2</sup>)`)}. The linear model freezes ${m("h")} at ${m("x<sub>0</sub>")}, so ${m(`Δ${d1("x")} = 4 Δu/(π x<sub>0</sub><sup>2</sup>)`)}. That is a cylinder of the width at ${m("x<sub>0</sub>")}. As the cone fills it widens, and the cylinder does not.`),
+    figs: () => `<div class="pair"><div class="box cv"><canvas id="inset" aria-label="The curve and its tangent at the point"></canvas></div><div class="box cv"><canvas id="p2" aria-label="Distance from the point against time"></canvas></div></div><div class="readout" id="ro"></div>`,
+    mount() {
+      this.markP = group(ROOM ? "" : "Where he holds it", [["down", "Hanging"], ["side", "Held out"], ["up", "Upright"], ["tank", "Other process: cone"]], () => this.which, v => { this.which = v; this.relabel(); reset() });
+      this.syncV = slider("How far from the point", "sV", .05, 2, .05, () => this.v, v => { this.v = v; reset() }, v => v.toFixed(2));
+      this.relabel(); playRow();
+    },
+    relabel() { const l = $("sVL"); if (l) l.textContent = this.which === "tank" ? "Extra inflow" : "How far from the point" },
+    set(p) { Object.assign(this, p); this.markP && (this.markP(), this.syncV(), this.relabel()) },
+    reset() {
+      this.spill = Ritz.Spill();
+      this.run = this.which === "tank" ? null : Arm.nearPoint(this.which, this.v);
+    },
+    T() { return this.which === "tank" ? 8 : 12 },
+    now() { return this.run.trace[Math.round(clock.t / Arm.DT)] },
+    scene(c, dt) {
+      if (this.which === "tank") {
+        const hT = Arm.tankLevel(this.v, clock.t), hL = Arm.cylinderLevel(this.v, clock.t);
+        Ritz.tank(c, hT, hL, css, skin !== "waiter", skinned(["the glass", "the notebook's glass"], ["true: cone", "linear: cylinder"]));
+        tell("His twin sips as fast as he pours. Now he pours faster. Is the rule right?", "A different process. Is its linear model true away from its point?", "Pour and sip.", "A cone is not a cylinder.", "A tank in the shape of a cone.", "A cone is not a cylinder."); return;
+      }
+      const q = this.now(), up = this.which === "up";
+      if (up && Math.abs(q.dev) > Arm.SPILL && skin === "waiter") this.spill.trigger(CX, q.th);
+      homeFor(c, { shock: this.spill.on });
+      armAt(c, CX, q.th, { item: ITEM[this.which], spilled: this.spill.on, worry: up ? Math.abs(q.dev) * 2.2 : Math.abs(q.dev - q.lin) * 1.5, u: this.run.u0, col: css.s2 });
+      if (Math.abs(q.lin) < 40) Ritz.ghost(c, CX, this.run.th0 + q.lin, ghostCol());
+      if (skin === "waiter") this.spill.draw(c);
+      const gone = Math.abs(q.lin) > 6;
+      const far = this.v >= (up ? .2 : 1), line = {
+        down: far ? ["A big swing, this time. Can the same rule follow it?", "Hanging, far from the point. Is the model still good?", "Now a big one.", "The rule has stopped working.", "Hanging, far off.", "They parted."]
+          : ["A simple rule in his notebook for small swings. Is it right?", "The arm hanging, near the point. Is the simple model good?", "Only small swings.", "The notebook is right.", "Hanging.", "They agree."],
+        up: far ? ["He starts further off upright. When do the glasses fall?", "Upright, further off. What happens?", "A little braver.", "", "Upright, further off.", ""]
+          : ["The tray above his head, and a new rule. Is the notebook right?", "Upright, near the point. Is the simple model good?", "Steady. It is only ginger beer.", "", "Upright.", ""],
+        side: ["He offers the pepper, arm held out. Does the notebook hold?", "Held out, with a steady torque. What does the model say? What does the arm do?", "The pepper. Hold it out.", "Round and round goes the pepper.", "Held out, with a steady torque.", "Round and round."],
+      }[this.which];
+      tell(...line);
+      if (clock.state !== "idle" && (this.spill.on || gone)) say(gone ? skinned("The notebook has left the building.", "The model has left its point.") : skinned("Those were the landlady's glasses.", "Past 0.45 rad."));
+    },
+    plots() {
+      if (this.which === "tank") {
+        const T = 8, t = clock.t, pts = f => { const o = []; for (let s = 0; s <= t + 1e-9; s += .1) o.push([s, f(this.v, s)]); return o };
+        linePlot($("p2"), { T, lo: .8, hi: 3.5, ticks: [1, 2, 3], title: "level: true solid, linear dashed", series: [{ pts: pts(Arm.tankLevel), col: css.s2 }, { pts: pts(Arm.cylinderLevel), col: css.s1, dash: [8, 6] }] });
+        this.drawInsetTank();
+        $("ro").textContent = `t ${num(t, 1)} s   true ${num(Arm.tankLevel(this.v, t), 3)}   linear ${num(Arm.cylinderLevel(this.v, t), 3)}`;
+        return;
+      }
+      const n = Math.round(clock.t / Arm.DT), o1 = [], o2 = [], tr = this.run.trace;
+      for (let i = 0; i <= n; i += 8) { o1.push([tr[i].t, tr[i].dev]); o2.push([tr[i].t, tr[i].lin]) }
+      linePlot($("p2"), { T: 12, lo: -3.6, hi: 3.6, ticks: [-3, 0, 3], title: "from the point (rad): true solid, linear dashed", lines: this.which === "up" && skin === "waiter" ? [{ v: .45, col: css.s2 }, { v: -.45, col: css.s2 }] : [], series: [{ pts: o1, col: css.s2 }, { pts: o2, col: css.s1, dash: [8, 6] }] });
+      this.drawInset(tr[n]);
+      $("ro").textContent = `t ${num(tr[n].t, 1)} s   true Δθ ${num(tr[n].dev)}   linear Δθ ${num(tr[n].lin)}`;
+    },
+    drawInset(q) {
+      const { c, w, h } = fit($("inset")); c.clearRect(0, 0, w, h);
+      const fs = FS(h), L = fs * .6, R = w - fs * .6, T = fs * 1.6, B = h - fs * .5, X = t => L + (R - L) * (t + .7) / (Math.PI + 1.4), Y = f => (T + B) / 2 - f * (B - T) / 11.5;
+      c.font = `${fs * .85}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText(`−${"ω₀²"} sin θ, and its tangent at this point`, L, T - 3);
+      c.strokeStyle = css.grid; c.beginPath(); c.moveTo(L, Y(0)); c.lineTo(R, Y(0)); c.stroke();
+      c.strokeStyle = css.fg; c.lineWidth = ROOM ? 3 : 2; c.beginPath(); for (let t = -.7; t <= Math.PI + .7; t += .04) { const f = -4 * Math.sin(t); t === -.7 ? c.moveTo(X(t), Y(f)) : c.lineTo(X(t), Y(f)) } c.stroke();
+      const op = this.run.th0, f0 = -4 * Math.sin(op), sl = this.run.k, a = -.9, b = .9;
+      c.strokeStyle = css.s1; c.lineWidth = ROOM ? 3.5 : 2.4; c.setLineDash([8, 6]); c.beginPath(); c.moveTo(X(op + a), Y(f0 + sl * a)); c.lineTo(X(op + b), Y(f0 + sl * b)); c.stroke(); c.setLineDash([]);
+      c.fillStyle = css.s1; c.beginPath(); c.arc(X(op), Y(f0), ROOM ? 6 : 4, 0, 7); c.fill();
+      const th = ((q.th + .7) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - .7;
+      if (th <= Math.PI + .7) { c.fillStyle = css.s2; c.beginPath(); c.arc(X(th), Y(-4 * Math.sin(th)), ROOM ? 7 : 5, 0, 7); c.fill() }
+      c.fillStyle = css.muted; c.textAlign = "center"; c.textBaseline = "bottom"; for (const [t, l] of [[0, "0"], [Math.PI / 2, "π/2"], [Math.PI, "π"]]) c.fillText(l, X(t), B);
+    },
+    drawInsetTank() {
+      const { c, w, h } = fit($("inset")); c.clearRect(0, 0, w, h);
+      const fs = FS(h), L = fs * 2, R = w - fs * .6, T = fs * 1.6, B = h - fs * 1.4, X = v => L + (R - L) * (v - .8) / 2.8, Y = f => B - (B - T) * Math.min(f, 1.7) / 1.7;
+      c.font = `${fs * .85}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText("4/(π h²) against the level h, and its value at x₀", L, T - 3);
+      c.strokeStyle = css.fg; c.lineWidth = ROOM ? 3 : 2; c.beginPath(); for (let v = .8; v <= 3.6; v += .04) { const y = Y(4 / (Math.PI * v * v)); v === .8 ? c.moveTo(X(v), y) : c.lineTo(X(v), y) } c.stroke();
+      c.strokeStyle = css.s1; c.lineWidth = ROOM ? 3.5 : 2.4; c.setLineDash([8, 6]); c.beginPath(); c.moveTo(X(.8), Y(4 / Math.PI)); c.lineTo(X(3.6), Y(4 / Math.PI)); c.stroke(); c.setLineDash([]);
+      const hh = Arm.tankLevel(this.v, clock.t); if (hh <= 3.6) { c.fillStyle = css.s2; c.beginPath(); c.arc(X(hh), Y(4 / (Math.PI * hh * hh)), ROOM ? 7 : 5, 0, 7); c.fill() }
+      c.fillStyle = css.muted; c.textAlign = "center"; c.textBaseline = "top"; for (const v of [1, 2, 3]) c.fillText(v, X(v), B + 2);
+    },
+  };
+
+  // ---------- stage 3: the transfer function, the cat ----------
+  const INPUTS = [["tap", "One tap"], ["taps", "Two taps"], ["step", "Steady push"], ["wiggle", "Slow wiggle"], ["draw", "Draw your own"]];
+  const R3 = {
+    short: "3 Transfer function", title: "The cat", question: "",
+    which: "down", input: "tap", gain: 1, cur: 0, drawn: new Float64Array(Arm.N),
+    read: () => `<p>A full dining room will nudge his arm all evening, and he cannot rehearse every nudge. Then the cat, who has been watching all this, swats the bucket once. He writes down what his arm does. That turns out to be enough. Each swat is a tap. In this stage the model is linear, so ${m("y")} and ${m("u")} mean the deviations ${m("Δθ")} and ${m("Δu")} from the point.</p>` +
+      task(["Press <b>Hanging</b> and <b>One tap</b>. <b>Twice as hard</b> is off.", "Press <b>Start</b> and watch until the cursor reaches the end.", "Drag <b>Cursor t</b> to find the largest ‹y›, shown above the bottom plot."], "How large is ‹y› at its largest, and when?",
+        `0.45 rad at about ‹t = 0.75› s. After that it swings and dies away.`) +
+      `<p>That curve is the <b>impulse response</b>, also called the weighting function. We write it ${m("g(t)")}. It is a signal in time, and has nothing to do with the ${m("g")} in ${m("y = g(x, u)")}.</p>` +
+      task(["Predict the largest ‹y› if the tap is twice as hard.", "Press <b>Twice as hard</b>.", "Press <b>Start</b> and watch."], "What changed? The dashed curve is ‹y› from the tap before.",
+        `Everything doubles. At every time ‹y› is twice the old ‹y›, so the largest value is 0.89 rad. The scale does not move. The true arm does this only near the point.`) +
+      task(["Press <b>Twice as hard</b> to turn it off, and press <b>Two taps</b>. The second tap comes at 3 s.", "Press <b>Start</b>. The middle plot has one copy of ‹g› per tap, the second shifted to 3 s.", "Drag <b>Cursor t</b> to 5.00."], "What is ‹y› at 5 s, and how is it made from the copies?",
+        `‹y(5) = −0.40›. It is ‹g(5) + g(2) = −0.12 − 0.28›. The first copy is 5 s after its tap and the second 2 s after its own.`) +
+      `<p>This is <b>superposition</b>. If ${m(`u<sub>1</sub>`)} gives ${m(`y<sub>1</sub>`)} and ${m(`u<sub>2</sub>`)} gives ${m(`y<sub>2</sub>`)}, then ${m(`u<sub>1</sub> + u<sub>2</sub>`)} gives ${m(`y<sub>1</sub> + y<sub>2</sub>`)}. Twice as hard is the same rule with ${m(`u<sub>2</sub> = u<sub>1</sub>`)}. A linear model has it and the true arm does not, because of the sine. This is why the notebook had to come first.</p>
+      <p>Any control signal is many thin taps. A slice of ${m("u")} of width ${m("dτ")} at time ${m("τ")} is a tap of area ${m("u(τ) dτ")}, and its copy at time ${m("t")} is ${m("g(t − τ) u(τ) dτ")}. Add them all:</p>
+      ${show(`y(t) = ∫<sub>0</sub><sup>t</sup> g(t − τ) u(τ) dτ`)}
+      <p class="aside">The middle plot draws one copy per slice for 20 slices, so you can see them. The bottom plot adds 400 slices. For the steady push and the wiggle, hanging, the 20 copies add to within 0.03 of it.</p>` +
+      task(["Press <b>Steady push</b>. Before you start, decide where ‹y› should end up if the arm comes to rest with ‹u = 1›. Use the model with the derivatives set to zero.", "Press <b>Start</b> and watch until the cursor reaches the end."], "Where is it heading, and where has it got to at 10 s?",
+        `With the derivatives zero, ${m(`${w0}<sup>2</sup> y = u`)}, so ‹y› heads for 0.25. It first swings to 0.45 and is at 0.22 at 10 s, still swinging about 0.25. All of that comes from adding copies of ‹g›.`) +
+      task(["Press <b>Slow wiggle</b>, which is ‹u = sin t›.", "Press <b>Start</b> and watch the middle plot past ‹t = 3.14› s, where ‹u› turns negative."], "What happens to the copies there?",
+        `They are flipped. Each copy is ‹g› scaled by its slice of ‹u›, and those slices are now negative. The same ‹g› does all the work, with a different scale at each time.`) +
+      task(["Press <b>Draw your own</b>. Draw on the top plot, from left to right.", "Look at the equations under the plots. Press <b>Twice as hard</b>."], "What changed in the equations, and what did not?",
+        `${m("U")} changes with what you draw, and doubling shows as a factor 2 in ${m("U")}. ${m("G")} never changes, since it belongs to the arm and the point.`) +
+      `<p>Now the same in ${m("s")}. The Laplace transform ${m(`F(s) = ∫<sub>0<sup>−</sup></sub><sup>∞</sup> e<sup>−st</sup> f(t) dt`)} turns the integral above into a multiplication, by the convolution rule:</p>
+      ${show(`Y = G U`)}
+      <p>${m("G")} is the <b>transfer function</b>, the transform of ${m("g")}. Small in time, capital in ${m("s")}: ${m("y")} and ${m("Y")}, ${m("u")} and ${m("U")}, ${m("g")} and ${m("G")}. A tap has ${m("U = 1")}, so ${m("Y = G")}. An integral over the whole past has become one multiplication.</p>
+      <p>${m("G")} also comes straight from the model. With zero initial values, a derivative becomes a factor ${m("s")}. So for the upright arm in deviations, ${m(`${d2("y")} + c${d1("y")} − ${w0}<sup>2</sup> y = u`)} becomes ${m(`(s<sup>2</sup> + c s − ${w0}<sup>2</sup>) Y = U`)}. The process then has ${m(`${GP} = ${frac("1", `s<sup>2</sup> + 0.3 s − 4`)}`)}. Hanging, the sign of the last term changes.</p>
+      <p>The roots of the denominator are the <b>poles</b> and the roots of the numerator are the <b>zeros</b>. This ${m(GP)} has two poles and no zeros. From state space, ${m(`G = C(sI − A)<sup>−1</sup>B + D`)} gives the same ${m(GP)} from the upright ${m("A")} in his notebook. Its denominator is ${m(`det(sI − A)`)}, so the poles are the eigenvalues of ${m("A")}.</p>` +
+      task(["The cat gets up on the wardrobe, level with the tray. Press <b>Upright</b> and <b>One tap</b>. If <b>Twice as hard</b> is on, press it to turn it off.", "Press <b>Start</b>. The window is 3 s here.", "Read ‹y› at the end."], "How large is ‹y› at 3 s? Is that where the true arm is?",
+        `The linear model says 65 rad. That is about ten turns, so it cannot be the arm. The same tap on the true arm gives 4.3 rad at 3 s, past hanging. Superposition holds for the linear model, and the linear model holds near the point.`),
+    figs: () => `<div class="box cv tall"><canvas id="p3" aria-label="The control signal, one tap response per slice, and their sum"></canvas></div><div class="box eqs" id="eqs"></div>`,
+    mount() {
+      this.markI = group(ROOM ? "" : "Control signal", INPUTS, () => this.input, v => { this.input = v; reset(); if (v === "draw") { this.cur = this.sig.T; this.syncT() } });
+      this.markW = group(ROOM ? "" : "Point", [["down", "Hanging"], ["up", "Upright"]], () => this.which, v => { this.which = v; this.cur = 0; reset() });
+      this.syncT = slider("Cursor t", "sT", 0, 10, .05, () => this.cur, v => { clock.state = "idle"; this.cur = v }, v => v.toFixed(2) + " s");
+      playRow(`<button class="btn" type="button" id="bTwice" aria-pressed="false">Twice as hard</button>`);
+      $("bTwice").onclick = () => { this.gain = this.gain === 2 ? 1 : 2; this.markT(); reset(); blur($("bTwice")) };
+      this.markT = () => { const b = $("bTwice"); b.classList.toggle("on", this.gain === 2); b.setAttribute("aria-pressed", this.gain === 2) };
+      this.markT();
+      const cv = $("p3"); let dn = false, last = null;
+      const paint = e => {
+        if (this.input !== "draw" || !this.lane) return;
+        const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, { L, R, mid, half } = this.lane;
+        const i = clamp(Math.round((px - L) / (R - L) * Arm.N), 0, Arm.N - 1), v = clamp((mid - py) / half * 2.2, -1, 1);
+        const [a, b] = last === null ? [i, i] : i > last ? [last, i] : [i, last]; for (let k = a; k <= b; k++) this.drawn[k] = v; last = i; this.rebuild();
+      };
+      cv.addEventListener("pointerdown", e => { cv.style.touchAction = this.input === "draw" ? "none" : ""; if (this.input !== "draw") return; dn = true; last = null; cv.setPointerCapture(e.pointerId); paint(e) });
+      cv.addEventListener("pointermove", e => { if (dn) paint(e) });
+      cv.style.touchAction = this.input === "draw" ? "none" : ""; cv.addEventListener("pointercancel", () => { dn = false });
+      cv.addEventListener("pointerup", () => { if (dn) { this.cur = this.sig.T; this.syncT() } dn = false });
+    },
+    set(p) { Object.assign(this, p); if ($("p3")) $("p3").style.touchAction = this.input === "draw" ? "none" : ""; if (this.markI) { this.markI(); this.markW(); this.markT() } },
+    reset() { this.cur = 0; this.rebuild(); const s = $("sT"); if (s) { s.max = this.sig.T; this.syncT() } },
+    rebuild() {
+      const w = this.which;
+      this.sig = Arm.signal(this.input, w, this.gain, this.drawn); this.y = Arm.sum(this.sig); this.cs = Arm.copies(this.sig); this.h = Arm.impulse(w);
+      // the fixed scale is that of twice as hard, whichever is showing
+      const big = Math.max(...this.y.map(Math.abs)) * 2 / this.gain, ht = []; for (let t = 0; t <= this.sig.T; t += .01) ht.push(Math.abs(this.h(t)));
+      this.yScale = Math.max(big * 1.08, 1e-3); this.cScale = Math.max(Math.max(1e-3, ...this.cs.map(q => Math.abs(q.a))) * 2 / this.gain * Math.max(...ht) * 1.08, 1e-3);
+      this.once = this.gain === 2 ? Arm.sum(Arm.signal(this.input, w, 1, this.drawn)) : null;
+      this.spill = Ritz.Spill(); this.showEqs();
+    },
+    showEqs() {
+      const w = this.which, { tap2 } = Arm.window3(w), f = this.gain === 2 ? "2" : "", G = frac("1", `s<sup>2</sup> + 0.3 s ${w === "up" ? "−" : "+"} 4`);
+      const g = this.gain === 2;
+      const U = { tap: g ? "U = 2" : "U = 1, so Y = G", taps: `U = ${g ? "2(" : ""}1 + e<sup>−${tap2 === 1 ? "" : tap2}s</sup>${g ? ")" : ""}`, step: `U = ${frac(f || "1", "s")}`, wiggle: `U = ${frac(f || "1", "s<sup>2</sup> + 1")}`, draw: `U is ${g ? "2 times " : ""}whatever you drew, and G has not changed` }[this.input];
+      $("eqs").innerHTML = `<div class="head">In time</div><div class="head">In ${m("s")}</div>
+        <div class="eq">y(t) = ∫<sub>0</sub><sup>t</sup> g(t − τ) u(τ) dτ</div><div class="eq">Y = G U</div>
+        <div class="eqnote">${m("g")}: the impulse response, also called the weighting function</div><div class="eq">G = ${G}</div>
+        <div class="eqnote">${m("y")} and ${m("u")} mean deviations from the point</div><div class="eq">${U}</div>`;
+      typeset($("eqs"));
+    },
+    T() { return this.sig.T },
+    started() { this.cur = 0 },
+    done() { this.cur = this.sig.T; this.syncT() },
+    scene(c) {
+      if (clock.state === "run" || clock.state === "pause") this.cur = Math.min(this.sig.T, clock.t), this.syncT();
+      const up = this.which === "up", n = Math.round(this.cur / this.sig.dt), y = this.y[n], dev = clamp(y, -Math.PI, Math.PI), th = (up ? Math.PI : 0) + dev;
+      if (up && Math.abs(dev) > Arm.SPILL && skin === "waiter" && clock.state !== "idle") this.spill.trigger(CX, th);
+      if (skin === "waiter") Ritz.home(c); else Ritz.lab(c, css);
+      const taps = this.sig.taps.some(q => q.t <= this.cur && this.cur - q.t < .2) && clock.state !== "idle", u = this.sig.taps.length ? (taps ? 2 : 0) : this.sig.f[Math.min(n, Arm.N - 1)];
+      armAt(c, CX, th, { item: up ? "tray" : "bucket", spilled: this.spill.on, worry: up ? Math.abs(dev) * 2 : 0, u, col: css.fg });
+      if (skin === "waiter") {
+        // the cat reaches for what the arm carries: from the floor on its left, or from the wardrobe on its right
+        const moving = clock.state === "run" || clock.state === "pause", L = Ritz.AL + 11, at = up ? [CX + L * Math.sin(th) + 50, Ritz.SY + L * Math.cos(th)] : [CX + Ritz.AL * Math.sin(th) - 22, Ritz.SY + Ritz.AL * Math.cos(th) + 40], paw = moving && Math.abs(u) > .02 ? at : null;
+        if (up) Ritz.cat(c, 596, 170, { paw, shock: this.spill.on }); else Ritz.cat(c, CX - 62, Ritz.FLOOR + 8, { paw });
+        if (taps) Ritz.burst(c, at[0], at[1], 15);
+        this.spill.draw(c);
+      }
+      const line = up ? ["The cat gets up on the wardrobe and swats the tray. What does the notebook say?", "The cat is on the wardrobe.", ""]
+        : this.input === "tap" && this.gain === 2 ? ["The cat swats twice as hard. What happens to the swing?", "This time the cat means it.", "Twice the swat, twice the swing."]
+        : { tap: ["One swat of the bucket. Is that enough for every nudge of the evening?", "The cat has noticed the bucket.", "He writes that curve down."],
+          taps: ["Two swats, 3 s apart. What does the second one do to the first?", "And again, at 3 s.", "The swings add."],
+          step: ["The cat leans on the bucket and stays there. Where does it end up?", "The cat settles in.", "All from that one curve."],
+          wiggle: ["The cat rubs the bucket, to and fro. Does the same curve still do it?", "To and fro.", "The same curve again."],
+          draw: ["You are the cat. Draw what the cat does.", "Draw on the top plot.", ""] }[this.input];
+      tell(line[0], "One tap is known. What does the arm do for any control signal?", line[1], line[2], this.input === "draw" ? "Draw on the top plot." : "The arm moves with the linear model.", this.input === "tap" && this.gain === 2 ? "Twice the push, twice the swing." : "");
+      if (this.spill.on) say(skinned("The notebook's arm has lost the tray.", "The linear model has left its point."));
+    },
+    plots() {
+      const { c, w, h } = fit($("p3")); c.clearRect(0, 0, w, h);
+      const fs = FS(h / 1.5), L = fs * 3.6, R = w - fs * .6, sig = this.sig, T = sig.T, gap = fs * 1.5, top = fs * 1.3, bottom = fs * 1.3, lh = (h - top - bottom - gap * 2) / 3, X = t => L + (R - L) * t / T;
+      const rows = [0, 1, 2].map(i => { const a = top + i * (lh + gap); return { a, b: a + lh, mid: a + lh / 2, half: lh / 2 } });
+      this.lane = { L, R, mid: rows[0].mid, half: rows[0].half };
+      const head = (r, t, scale) => {
+        c.font = `${fs * .82}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "bottom"; c.textAlign = "left"; c.fillText(t, L, r.a - 2);
+        c.strokeStyle = css.muted; c.lineWidth = 1; c.beginPath(); c.moveTo(L, r.mid); c.lineTo(R, r.mid); c.moveTo(L, r.a); c.lineTo(L, r.b); c.stroke();
+        c.textAlign = "right"; c.textBaseline = "middle"; const lab = num(scale, scale >= 10 ? 0 : scale >= 1 ? 1 : 2); c.fillText(lab, L - 4, r.a + fs * .4); c.fillText("−" + lab, L - 4, r.b - fs * .4);
+      };
+      const n = Math.round(this.cur / sig.dt), lw = ROOM ? 1.35 : 1;
+      head(rows[0], this.input === "draw" ? "control signal u(t): draw here" : "control signal u(t)", 2.2);
+      const Yu = v => rows[0].mid - v / 2.2 * rows[0].half;
+      if (sig.taps.length) {
+        c.strokeStyle = css.s1; c.fillStyle = css.s1; c.lineWidth = 3.5 * lw; sig.taps.forEach(q => { const x = X(q.t) + 2; c.beginPath(); c.moveTo(x, rows[0].mid); c.lineTo(x, Yu(q.a) + 6); c.stroke(); c.beginPath(); c.moveTo(x, Yu(q.a)); c.lineTo(x - 6, Yu(q.a) + 10); c.lineTo(x + 6, Yu(q.a) + 10); c.closePath(); c.fill() });
+      } else {
+        c.fillStyle = css.s1; c.globalAlpha = .18; const wd = (R - L) / Arm.SLICES - 1; this.cs.forEach(q => { if (q.t > this.cur + T / 40) return; const v = q.a / (T / Arm.SLICES); c.fillRect(X(q.t) - wd / 2, Math.min(Yu(0), Yu(v)), wd, Math.abs(Yu(v) - Yu(0))) }); c.globalAlpha = 1;
+        c.strokeStyle = css.s1; c.lineWidth = 2.4 * lw; c.beginPath(); for (let k = 0; k < Arm.N; k++) { const x = X((k + .5) * sig.dt), y = Yu(sig.f[k]); k ? c.lineTo(x, y) : c.moveTo(x, y) } c.stroke();
+      }
+      head(rows[1], w < 640 ? "one tap response per slice of u" : "one tap response per slice of u, shifted and scaled", this.cScale);
+      const Yc = v => rows[1].mid - clamp(v / this.cScale, -1, 1) * rows[1].half;
+      c.lineWidth = 1.5 * lw; c.strokeStyle = css.s2; c.globalAlpha = .85;
+      this.cs.forEach(q => { if (q.t > this.cur) return; c.beginPath(); let first = true; for (let t = q.t; t <= this.cur + 1e-9; t += T / 200) { const y = Yc(q.a * this.h(t - q.t)), x = X(t); first ? c.moveTo(x, y) : c.lineTo(x, y); first = false } c.stroke() });
+      c.globalAlpha = 1;
+      head(rows[2], w < 640 ? "y(t): their sum" : "measurement signal y(t): their sum", this.yScale);
+      const Yy = v => rows[2].mid - clamp(v / this.yScale, -1, 1) * rows[2].half;
+      if (this.once) { c.save(); c.setLineDash([6, 6]); c.strokeStyle = css.muted; c.lineWidth = 1.6 * lw; c.beginPath(); for (let i = 0; i <= n; i++) { i ? c.lineTo(X(i * sig.dt), Yy(this.once[i])) : c.moveTo(X(0), Yy(this.once[0])) } c.stroke(); c.restore() }
+      c.strokeStyle = css.fg; c.lineWidth = 2.8 * lw; c.beginPath(); for (let i = 0; i <= n; i++) { i ? c.lineTo(X(i * sig.dt), Yy(this.y[i])) : c.moveTo(X(0), Yy(this.y[0])) } c.stroke();
+      c.font = `${fs * .82}px ${css.mono}`; c.fillStyle = css.muted; c.textBaseline = "top"; c.textAlign = "center"; for (let t = 0; t <= T; t += T > 6 ? 2 : 1) c.fillText(t + (t ? "" : " s"), X(t), rows[2].b + 2);
+      c.strokeStyle = css.accent; c.lineWidth = 1.6; c.beginPath(); c.moveTo(X(this.cur), rows[0].a); c.lineTo(X(this.cur), rows[2].b); c.stroke();
+      c.fillStyle = css.fg; c.font = `600 ${fs}px ${css.mono}`; c.textAlign = "right"; c.textBaseline = "bottom"; c.fillText(`t ${this.cur.toFixed(2)}   y ${num(this.y[n])}`, R, rows[2].a - 2);
+    },
+  };
+
+  // ---------- stage 4: block diagrams, the audition ----------
+  const CASES = [["P", "P"], ["PD", "PD"], ["PID", "PID"], ["LAG", "PID and a muscle lag"]];
+  const LOOP_G = { P: "K", PD: `K(1 + ${Td} s)`, PID: `K(1 + 1/(s ${Ti}) + ${Td} s)`, LAG: `K(1 + 1/(s ${Ti}) + ${Td} s)` };
+  const loopSvg = kind => {
+    const A = 'marker-end="url(#ah)"', reflex = skinned("the waiter's reflex", "at the motor"), arm = skinned("the arm", "the arm and motor"), lagName = skinned("Muscle", "Motor"), lag = kind === "LAG";
+    const box = (x, w, name, sb, note) => `<rect x="${x}" y="28" width="${w}" height="68"/><text x="${x + w / 2}" y="55" text-anchor="middle">${name} <tspan class="b">G</tspan><tspan font-size="11" dy="4">${sb}</tspan></text><text class="sm" x="${x + w / 2}" y="77" text-anchor="middle">${note}</text>`;
+    const middle = lag
+      ? box(190, 128, "Controller", "R", reflex) + `<line x1="318" y1="62" x2="372" y2="62" ${A}/><text class="sig" x="340" y="52">u</text>` + box(372, 126, lagName, "M", "1/(1 + T\u2090 s)") + `<line x1="498" y1="62" x2="534" y2="62" ${A}/>` + box(534, 106, "Process", "P", arm) + `<line x1="640" y1="62" x2="748" y2="62" ${A}/><text class="sig" x="686" y="52">y</text><text class="sm" x="648" y="84">measurement</text>`
+      : box(206, 168, "Controller", "R", reflex) + `<line x1="374" y1="62" x2="466" y2="62" ${A}/><text class="sig" x="412" y="52">u</text><text class="sm" x="378" y="84">control signal</text>` + box(466, 150, "Process", "P", arm) + `<line x1="616" y1="62" x2="748" y2="62" ${A}/><text class="sig" x="676" y="52">y</text><text class="sm" x="622" y="84">measurement signal</text>`;
+    return `<svg class="loop" viewBox="0 0 760 196" role="img" aria-label="Feedback loop. The setpoint r and the fed back measurement signal make the control error e, the controller G_R makes the control signal u,${lag ? " a muscle lag G_M passes it on," : ""} the process G_P makes the measurement signal y, and a block of minus one feeds y back.">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <line x1="16" y1="62" x2="101" y2="62" ${A}/><text class="sig" x="20" y="52">r</text><text class="sm" x="20" y="84">setpoint</text>
+      <circle cx="110" cy="62" r="9"/><line x1="105" y1="62" x2="115" y2="62"/><line x1="110" y1="57" x2="110" y2="67"/>
+      <line x1="119" y1="62" x2="${lag ? 190 : 206}" y2="62" ${A}/><text class="sig" x="146" y="52">e</text><text class="sm" x="${lag ? 126 : 128}" y="84">${lag ? "error" : "control error"}</text>
+      ${middle}
+      <path d="M${lag ? 700 : 660},62 L${lag ? 700 : 660},160 L340,160" ${A}/><rect x="294" y="140" width="46" height="40"/><text x="317" y="166" text-anchor="middle">−1</text>
+      <path d="M294,160 L110,160 L110,71" ${A}/>
+    </svg>`;
+  };
+  const eqTable = () => {
+    const r = `K(${Td} ${d2('r')} + ${d1('r')} + r/${Ti})`;
+    const rows = [
+      ["P", "P", `${d2('y')} + c ${d1('y')} + (K − ${w0}<sup>2</sup>) y = K r`],
+      ["PD", "PD", `${d2('y')} + (c + K ${Td}) ${d1('y')} + (K − ${w0}<sup>2</sup>) y = K(${Td} ${d1('r')} + r)`],
+      ["PID", "PID", `y<sup>(3)</sup> + (c + K ${Td}) ${d2('y')} + (K − ${w0}<sup>2</sup>) ${d1('y')} + (K/${Ti}) y = ${r}`],
+      ["LAG", "PID, lag", `${Ta} y<sup>(4)</sup> + (1 + ${Ta} c) y<sup>(3)</sup> + (c − ${Ta} ${w0}<sup>2</sup> + K ${Td}) ${d2('y')} + (K − ${w0}<sup>2</sup>) ${d1('y')} + (K/${Ti}) y = ${r}`],
+    ];
+    return `<div class="tbl"><div class="head"></div><div class="head">In time, it grows with each part</div><div class="head h3">In ${m("s")}, the same line</div>
+      ${rows.map(([k, n, l]) => `<div class="k" data-row="${k}">${n}</div><div class="l" data-row="${k}">${l}</div>`).join("")}
+      <div class="s">Y = ${frac(G0, `1 + ${G0}`)} R</div></div>
+      <div class="loopnote">${m("y")}, ${m("u")} and ${m("r")} are deviations from upright. ${m(`${Td} = 0.5`)}, ${m(`${Ti} = 3`)}, ${m(`${Ta} = 0.1`)}.</div>`;
+  };
+  const R4 = {
+    short: "4 Block diagrams", title: "The audition", question: "",
+    kind: "P", K: 2,
+    read: () => `<p>Back at the Ritz, with the real thing: the best champagne, held high, and every spilled tray goes on his bill. His plan is to push back at the shoulder whenever the tray leans. He starts with a lean of 0.08 rad, and at 3 s a diner bumps the arm, adding 1.4 rad/s to its speed. At 8 s the head waiter looks at the largest lean from 7 to 8 s. Under 0.06 rad he hires him.</p>
+      <div class="box" id="loopSlot"></div>
+      <p>Everything here is in deviations from upright. The controller is ${m(GR)} and the process is ${m(GP)}. Each block multiplies its input by its transfer function, and the summation adds, with a −1 on what is fed back. Read against the arrows from ${m("Y")}:</p>
+      ${show(`Y = ${GP} U, &nbsp; U = ${GR} E, &nbsp; E = R − Y`)}
+      ${show(`Y = ${GP}${GR} (R − Y), &nbsp; so &nbsp; Y = ${frac(G0, `1 + ${G0}`)} R, &nbsp; ${G0} = ${GR}${GP}`)}
+      <p>${m(G0)} is the open loop. That took no integral and no differential equation. In ${m("s")}, connecting systems is algebra.</p>
+      <p>The diner's bump is a disturbance. It adds to the speed as a tap on ${m("u")} would, so it enters before ${m(GP)} and its path to ${m("Y")} goes through ${m(GP)}. The numerator depends on where a disturbance enters, and the denominator stays ${m(`1 + ${G0}`)}.</p>
+      <p>P first, so ${m(`${GR} = K`)} with ${m(`${GP} = ${frac("1", `s<sup>2</sup> + c s − ${w0}<sup>2</sup>`)}`)}. Multiply numerator and denominator by ${m(`s<sup>2</sup> + c s − ${w0}<sup>2</sup>`)}:</p>
+      ${show(`Y = ${frac("K", `s<sup>2</sup> + c s + K − ${w0}<sup>2</sup>`)} R`)}
+      <p>The roots of this denominator are the loop's poles, drawn with the scene. The right half plane is shaded. For now, take it that poles belong on the left. That needs ${m(`K > ${w0}<sup>2</sup>`)}, here 4.</p>` +
+      task(["Press <b>P</b> and drag <b>Gain K</b> to 3.", "Read the poles. Predict whether the tray stays up.", "Press <b>Start</b> and watch until it stops at 30 s."], "What did the poles say, what does the true arm do, and where has the linear model stopped being true?",
+        `One pole is in the shaded half plane, and the champagne spills at 2.68 s, before the bump. The linear model's lean grows without end. The true arm settles near a lean of 1.28 rad, where ${m(`K Δθ = ${w0}<sup>2</sup> sin Δθ`)}. The model stopped being true long before that.`) +
+      task(["Stay on <b>P</b>. Drag <b>Gain K</b> to 8.", "Read the poles. The bump comes at 3 s. Press <b>Start</b>."], "Both poles have left the shaded half plane. Does the tray survive?",
+        `No. The poles are ‹−0.15 ± 1.99j›, and the champagne spills at 3.33 s, just after the bump. With ‹K› from 5 to 10 under P, it spills every time. Poles on the left are not enough.`) +
+      task(["Drag <b>Gain K</b> to 15, press <b>Start</b>, and watch until 8 s.", "Then do the same with <b>Gain K</b> at 20. Watch the poles as you drag."], "Is more gain enough? How do the poles move as ‹K› grows?",
+        `It holds, but it shakes. The largest lean from 7 to 8 s is 0.235 rad at ‹K = 15› and 0.201 rad at ‹K = 20›, both above 0.06. The poles move straight up and down, with real part −0.15 for every ‹K› above 4. The middle term of the denominator is ${m("c s")}, with no ‹K› in it, so gain does not move them left.`) +
+      `<p>His twin showed him that the arm remembers two numbers, its angle and its speed. P feeds back the angle. PD feeds back angle and speed, ${m(`u = −K(Δθ + ${Td} Δ${d1("θ")})`)} with ${m(`${Td} = 0.5`)}. A derivative is a factor ${m("s")}, so ${m(`${GR} = K(1 + ${Td} s)`)}. The denominator becomes ${m(`s<sup>2</sup> + (c + K ${Td}) s + K − ${w0}<sup>2</sup>`)}. The middle term now grows with ‹K›, which means more damping.</p>` +
+      task(["Press <b>PD</b>. Drag <b>Gain K</b> to 5.", "Read the poles and press <b>Start</b>. Watch until 8 s.", "Drag <b>Gain K</b> to 6, read the poles, and press <b>Start</b> again."], "What is the head waiter's verdict at each ‹K›? Does ‹K = 5› fail the way P at ‹K = 15› did?",
+        `No. At ‹K = 5› the poles are −0.42 and −2.38, and the arm does not shake. It comes back too slowly. The largest lean from 7 to 8 s is 0.126 rad, and he frowns. At ‹K = 6› the poles are −0.80 and −2.50, the lean is 0.033 rad, and he is hired. He stays hired for every ‹K› from 6 to 20.`) +
+      `<p>A long shift adds two more parts. He corrects any lean that lingers, which is the integral of PID from lecture 1, ${m(`${GR} = K(1 + 1/(s ${Ti}) + ${Td} s)`)}. His tired muscles answer late, and that lag is a new block between controller and process, ${m(`${sub("G", "M")} = 1/(1 + ${Ta} s)`)}, so ${m(`${G0} = ${GR}${sub("G", "M")}${GP}`)}. Nothing else changes.</p>
+      <p>The table gives the loop's equation in time for each case. Each added part means differentiating and eliminating again, and the order goes up. In ${m("s")} the line stays the same, and only what you multiply changes. This is why we use ${m("s")}.</p>
+      <div class="box" id="tableSlot"></div>` +
+      task(["Press <b>PID</b>. Drag <b>Gain K</b> to 8, press <b>Start</b>, and watch until 8 s.", "Drag <b>Gain K</b> to 9 and do it again.", "Press <b>PID and a muscle lag</b> and do the same at 8 and at 9."], "Do the extra parts change what the gain must be?",
+        `Yes. PD was hired from ‹K = 6›. With PID or the lag, the tray stays up at ‹K = 8› but the arm is not steady in time, at 0.077 rad with PID and 0.062 rad with the lag. At ‹K = 9› both are hired. There are three poles with PID and four with the lag, and the same line in ${m("s")} gives them each time.`),
+    figs: () => ROOM
+      ? `<div class="box" id="loopSlot" style="flex:none"></div><div class="pair"><div class="box cv"><canvas id="pz" aria-label="Closed-loop poles"></canvas></div><div class="box cv"><canvas id="p4" aria-label="The lean against time"></canvas></div></div><div class="readout" id="ro"></div><div class="box" id="tableSlot" style="flex:none"></div>`
+      : `<div class="pair"><div class="box cv"><canvas id="pz" aria-label="Closed-loop poles"></canvas></div><div class="box cv"><canvas id="p4" aria-label="The lean against time"></canvas></div></div><div class="readout" id="ro"></div>`,
+    mount() {
+      this.markC = group(ROOM ? "" : "Controller", CASES, () => this.kind, v => { this.kind = v; reset(); this.mark() });
+      this.syncK = slider("Gain K", "sK", 1, 20, 1, () => this.K, v => { this.K = v; reset() }, v => String(v));
+      playRow(); this.loop();
+    },
+    loop() { $("loopSlot").innerHTML = `<div id="loopFig"></div><div class="loopnote" id="gr"></div>`; $("tableSlot").innerHTML = eqTable(); this.mark() },
+    mark() {
+      document.querySelectorAll("[data-row]").forEach(e => e.classList.toggle("on", e.dataset.row === this.kind));
+      const f = $("loopFig"); if (f) f.innerHTML = loopSvg(this.kind);
+      const lag = this.kind === "LAG", g = $("gr"); if (g) g.innerHTML = `${m(`${GR} = ${LOOP_G[this.kind]}`)}, &nbsp; ${lag ? m(`${sub("G", "M")} = 1/(1 + ${Ta} s)`) + ", &nbsp; " : ""}${m(`${GP} = 1/(s<sup>2</sup> + 0.3 s − 4)`)}, &nbsp; ${m(`${G0} = ${GR}${lag ? sub("G", "M") : ""}${GP}`)}. The setpoint is upright, ${m("r = 0")}.`; typeset(document.body);
+    },
+    set(p) { Object.assign(this, p); if (this.markC) { this.markC(); this.syncK(); this.mark() } },
+    reset() { this.run = Arm.serve(this.kind, this.K); this.spill = Ritz.Spill(); this.mark && $("gr") && this.mark() },
+    T() { return this.run.trace.at(-1).t },
+    done() { },
+    scene(c) {
+      const r = this.run, t = clock.t, q = r.trace[Math.round(t / Arm.DT)], up = Math.abs(q.lean);
+      const spilling = r.spilledAt !== null && t >= r.spilledAt;
+      if (spilling && skin === "waiter") this.spill.trigger(CX, q.th);
+      const shown = t >= 8 || (spilling && t >= r.spilledAt + 1), hired = shown && r.verdict === "hired", shakes = shown && r.verdict === "shakes";
+      stageFor(c);
+      if (skin === "waiter") { Ritz.headWaiter(c, 118, hired ? "pleased" : shakes || spilling ? "frown" : "neutral"); Ritz.table(c, performance.now() / 1000, { shock: spilling, calm: CALM }) }
+      armAt(c, CX, q.th, { item: "tray", spilled: this.spill.on, worry: up * 2.2, smile: hired, u: q.u, col: css.fg, rosette: hired });
+      // the diner on his way past: there at 3 s, and gone again
+      if (skin === "waiter" && t > 2.2 && t < 4.4) { const x = t < 3 ? CX + 50 + (3 - t) * 620 : CX + 50 + (t - 3) * 420; Ritz.passer(c, x) }
+      if (t >= 3 && t < 3.3) Ritz.burst(c, CX, 190, 30);
+      if (skin === "waiter") this.spill.draw(c);
+      const k = this.K, line = {
+        P: k < 5 ? ["He pushes back when the tray leans, gently. Will it stay up?", "Gently, now."] : k <= 10 ? ["He pushes back harder, and the tray stands. Will it survive a diner?", "Harder."] : ["He pushes back with all he has. Will he be hired?", "As hard as he can."],
+        PD: k < 6 ? ["He remembers his twin: the lean, and how fast. A gentle try. Hired?", "Angle and speed."] : ["Angle and speed, and a firmer push. Hired?", "A firmer push."],
+        PID: ["He also corrects any lean that lingers. Does that change the push he needs?", "And any lean that lingers."],
+        LAG: ["A long shift, and his muscles answer late. Does he still pass?", "A long shift."],
+      }[r.kind];
+      tell(line[0], "The arm pushes back at the shoulder. How much gain? Can we know before we try?", line[1], r.verdict === "spilled" ? "That goes on his bill." : r.verdict === "shakes" ? (r.kind === "P" ? "He does not hire a man who shakes." : "Too slow for the head waiter.") : "");
+      if (t >= 3 && t < 4.2) say("A diner bumps the arm.");
+      const end = clock.state === "done" && r.kind === "P" && this.K < 4;
+      announce(!shown ? "" : r.verdict === "spilled" ? skinned(Arm.VERDICT.spilled, "Past 0.45 rad.") + (end ? ` It settles at a lean of ${num(Math.abs(q.lean))} rad.` : "") : Arm.VERDICT[r.verdict]);
+    },
+    plots() {
+      const r = this.run, n = Math.round(clock.t / Arm.DT), T = r.trace.at(-1).t, far = T > 12, o = [];
+      for (let i = 0; i <= n; i += 8) o.push([r.trace[i].t, r.trace[i].lean]);
+      linePlot($("p4"), { T, lo: far ? -3.2 : -.7, hi: far ? 3.2 : .7, ticks: far ? [-3, 0, 3] : [-.45, 0, .45], title: `lean (rad), judged 7 to 8 s`, band: [7, 8], lines: far ? [] : [{ v: .06, col: css.s3 }, { v: -.06, col: css.s3 }], series: [{ pts: o, col: css.fg }] });
+      const ps = Arm.poles(this.kind, this.K);
+      polePlot($("pz"), [{ poles: ps, col: css.s1 }], "closed-loop poles");
+      $("ro").textContent = `poles: ${polesText(ps)}   t ${num(clock.t, 1)} s   lean ${num(r.trace[n].lean)}`;
+    },
+  };
+
+  // ---------- the ending ----------
+  const END = {
+    short: "Hired", title: "Hired", question: "Why do poles in the shaded half plane mean it falls?",
+    read: () => `<p>Hired. The waiter passed by feeding back the two numbers the arm remembers, the angle and the speed.</p>
+      <p>What he learned on the way. The state is what the arm remembers. Near a stationary point the arm has a linear model, true only near that point. A linear model's response to any control signal is a sum of shifted copies of ${m("g")}, and in ${m("s")} that sum is the multiplication ${m("Y = G U")}.</p>
+      <p>Each block is a multiplication, so connecting blocks is algebra. A loop gives ${m(`Y = ${frac(G0, `1 + ${G0}`)} R`)}, and a new part in the loop changes what you multiply and not the line.</p>
+      <p>The plot shows two loops. One orange pole of P at ‹K = 3› sits at +0.86 in the shaded half plane, and that arm loses the tray. The blue poles of PD at ‹K = 8› are both to the left, and that arm holds. Why poles in the shaded half plane mean it falls is still open. Lecture 3 relates poles to the response, and lecture 5 defines stability.</p>`,
+    figs: () => `<div class="box cv tall"><canvas id="pz" aria-label="Poles of P at K = 3 and of PD at K = 8"></canvas></div><div class="readout" id="ro"></div>`,
+    mount() { },
+    scene(c) {
+      stageFor(c); if (skin === "waiter") { Ritz.headWaiter(c, 118, "pleased"); Ritz.table(c, performance.now() / 1000, { calm: CALM }) }
+      armAt(c, CX, Math.PI, { item: "tray", smile: true, rosette: true, col: css.fg });
+      announce(Arm.VERDICT.hired); say(skinned("Monday. Do not be late.", ""));
+    },
+    plots() {
+      polePlot($("pz"), [{ poles: Arm.poles("P", 3), col: css.s2 }, { poles: Arm.poles("PD", 8), col: css.s1 }], "P at K = 3 orange, PD at K = 8 blue");
+      $("ro").textContent = `P, K = 3: ${polesText(Arm.poles("P", 3))}   PD, K = 8: ${polesText(Arm.poles("PD", 8))}`;
+    },
+  };
+
+  // ---------- rounds and beats ----------
+  const ROUNDS = [OPENING, R1, R2, R3, R4, END];
+  // In the room the arrows go through these settings, and Space runs each one.
+  const BEATS = ROOM ? [
+    [0, { part: 0 }], [0, { part: 1 }], [1, { same: false }], [1, { same: true }],
+    [2, { which: "down", v: .2 }], [2, { which: "down", v: 2 }], [2, { which: "up", v: .05 }], [2, { which: "up", v: .4 }], [2, { which: "side", v: .3 }], [2, { which: "tank", v: .2 }],
+    [3, { which: "down", input: "tap", gain: 1 }], [3, { which: "down", input: "tap", gain: 2 }], [3, { which: "down", input: "taps", gain: 1 }], [3, { which: "down", input: "step", gain: 1 }], [3, { which: "down", input: "wiggle", gain: 1 }], [3, { which: "down", input: "draw", gain: 1 }],
+    [4, { kind: "P", K: 3 }], [4, { kind: "P", K: 8 }], [4, { kind: "P", K: 15 }], [4, { kind: "PD", K: 5 }], [4, { kind: "PD", K: 8 }], [4, { kind: "LAG", K: 9 }],
+    [5],
+  ] : ROUNDS.map((_, i) => [i]);
+
+  function mount(i) {
+    S = ROUNDS[i]; document.body.dataset.round = i;
+    say(""); announce("");
+    $("figs").innerHTML = S.figs(); ctrls().innerHTML = "";
+    ctrls().hidden = !S.T;
+    if (!ROOM) {
+      $("count").textContent = i === 0 ? "Opening" : i === 5 ? "The ending" : `Stage ${i} of 4`;
+      $("title").textContent = S.title;
+      $("read").innerHTML = prose(S.read());
+      $("read").querySelectorAll("button[data-answer]").forEach(b => b.onclick = () => { const a = b.nextElementSibling; a.hidden = !a.hidden; b.textContent = a.hidden ? "Show the answer" : "Hide the answer" });
+      document.querySelector(".words").scrollTop = 0;
+    }
+    $("question").textContent = S.question;
+    S.mount && S.mount();
+    typeset(document.body);
+  }
+  let mounted = -1;
+  function enter(b) {
+    beat = clamp(b, 0, BEATS.length - 1);
+    const [i, p] = BEATS[beat];
+    if (i !== mounted) { mount(i); mounted = i }
+    if (p) S.set(p);
+    clock.t = 0; clock.state = "idle"; if (S.reset) S.reset(); syncPause();
+    $("strip").querySelectorAll("button").forEach((x, k) => { x.className = "stage" + (k === i ? " now" : k < i ? " done" : ""); x.setAttribute("aria-current", k === i ? "step" : "false") });
+    $("prev").disabled = beat === 0; $("next").disabled = beat === BEATS.length - 1;
+    const same = BEATS.filter(x => x[0] === i).length, nth = BEATS.slice(0, beat + 1).filter(x => x[0] === i).length;
+    $("pos").textContent = ROOM && same > 1 ? `${nth}/${same}` : "";
+    try { history.replaceState(null, "", "#step-" + (beat + 1)) } catch (e) { /* the frame may refuse it */ }
+  }
+
+  function setSkin(s) {
+    skin = s; document.body.classList.toggle("plainskin", s !== "waiter");
+    $("skinW").classList.toggle("on", s === "waiter"); $("skinA").classList.toggle("on", s !== "waiter");
+    if (S && S.loop && $("loopSlot")) S.loop();
+    if (S && S.reset && clock.state === "idle") S.reset();
+  }
+  $("skinW").onclick = () => { setSkin("waiter"); blur($("skinW")) }; $("skinA").onclick = () => { setSkin("plain"); blur($("skinA")) };
+
+  $("strip").innerHTML = ROUNDS.map(r => `<button class="stage" type="button">${r.short}</button>`).join("");
+  [...$("strip").children].forEach((b, i) => b.onclick = () => { enter(BEATS.findIndex(x => x[0] === i)); blur(b) });
+  $("prev").onclick = () => { enter(beat - 1); blur($("prev")) }; $("next").onclick = () => { enter(beat + 1); blur($("next")) };
+  document.addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("button"); if (b && ev.detail > 0) b.blur() });
+  document.addEventListener("keydown", ev => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const onRange = ev.target.type === "range", onButton = ev.target.tagName === "BUTTON";
+    if (ev.key === "ArrowRight" && !onRange) enter(beat + 1);
+    else if (ev.key === "ArrowLeft" && !onRange) enter(beat - 1);
+    else if (ev.key === " " && !onButton) { ev.preventDefault(); if (clock.state === "run" || clock.state === "pause") pause(); else start() }
+    else if (ROOM && (ev.key === "e" || ev.key === "E")) document.body.classList.toggle("showeq");
+    else if (ev.key === "f" || ev.key === "F") {
+      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { const e = document.documentElement; (e.requestFullscreen || e.webkitRequestFullscreen).call(e) }
+    }
+  });
+
+  let last = null;
+  function frame(ts) {
+    if (last === null) last = ts; const dt = Math.min((ts - last) / 1000, .1); last = ts;
+    readCss();
+    if (clock.state === "run") { clock.t = Math.min(clock.T, clock.t + dt); if (clock.t >= clock.T) { clock.state = "done"; S.done && S.done(); syncPause() } }
+    if (clock.state !== "pause" && S.spill) S.spill.step(dt);
+    const sc = fit($("scene")), v = Ritz.world(sc.c, sc.w, sc.h, skin === "waiter" ? "#0e2a2e" : css.surface);
+    S.scene(sc.c, dt); v.done();
+    if (S.plots) S.plots();
+    requestAnimationFrame(frame);
+  }
+  readCss();
+  const hash = /^#step-(\d+)$/.exec(location.hash);
+  setSkin("waiter");
+  enter(hash ? +hash[1] - 1 : 0);
+  requestAnimationFrame(frame);
+})();
+</script>

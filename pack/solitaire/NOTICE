@@ -1,0 +1,16 @@
+Penrose Solitaire
+=================
+
+The puzzle and its board data originate with Richard Pates:
+
+  "Penrose Solitaire: A Penrose Puzzle"
+  https://www.richardpates.com/penrose-solitaire-a-penrose-puzzle/
+
+The rhomb geometry (vertex coordinates) and the legal-move tables used by this
+app are derived from the board files published with that post (board_files.zip),
+mirrored in the community implementation by Felix Agner:
+
+  https://github.com/felixagner/penrose-solitaire
+
+Felix Agner's web implementation is gratefully acknowledged as prior art and
+inspiration for this app. This is an independent rewrite (Vite + TypeScript + SVG).

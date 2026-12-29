@@ -1,0 +1,50 @@
+// Moving pictures for the page Research: the five areas in one picture. See guides/art.md and moves.js. Needs worlds-data.js.
+// Every one is a closed loop of LOOP seconds: the moment t + LOOP is the moment t.
+Moves.add(({ TAU, fr, mix, ease, hash, line, dot, ring, pen, ink }) => {
+  const { sin, cos, exp, hypot, abs, min, max, floor, sqrt, log, atan2, PI } = Math, LOOP = 40, kept = {}, once = (k, f) => kept[k] || (kept[k] = f());
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)), mod = (a, n) => ((a % n) + n) % n, clamp = (v, a = 0, b = 1) => min(b, max(a, v));
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), tint = (a, b, f) => once(a + b + f, () => { const A = rgb(a), B = rgb(b); return "#" + A.map((v, i) => Math.round(mix(v, B[i], f)).toString(16).padStart(2, "0")).join(""); });
+  // The colours [light, mid, deep, spark] of the areas, in the order of the site.
+  const [LIM, MOD, STA, REA, OPT] = AREAS.map((W) => W.c);
+  const fill = (x, P, c, a = 1) => { line(x, P, 1); ink(x, c, a); x.fill(); }, box = (x, a, b, w, h, r) => { x.beginPath(); x.roundRect(a, b, w, h, r); x.fill(); };
+  // Closed curves, one inside the other, as one path: every other band between them is filled.
+  const nest = (x, L) => { x.beginPath(); for (const P of L) { P.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.closePath(); } };
+  const felt = (T, long = 5) => (T < 0 || T > long ? 0 : ease(T * 2) * (1 - ease((T - long * 0.4) / (long * 0.6))));
+  // A comet: round at the head, thin at the end of the tail. P is given from the head backwards.
+  const comet = (x, P, r, c) => { if (r <= 0) return; ink(x, c); if (P.length > 2) { const L = [], R = []; P.forEach((q, i) => { const a = P[max(0, i - 1)], b = P[min(P.length - 1, i + 1)], h = hypot(b[0] - a[0], b[1] - a[1]) || 1, w = (r * 0.96 * (1 - i / (P.length - 1))) / h; L.push([q[0] - (b[1] - a[1]) * w, q[1] + (b[0] - a[0]) * w]); R.push([q[0] + (b[1] - a[1]) * w, q[1] - (b[0] - a[0]) * w]); }); line(x, [...L, ...R.reverse()], 1); x.fill(); } dot(x, P[0][0], P[0][1], r); };
+  // The edge of a piece of a jigsaw from a to b, as points, with its tab to the side s. map takes a point of the table to the square.
+  const TAB = many(37, (i) => { const B = [[0, 0, 0.3, -0.02, 0.44, 0.02, 0.4, 0.08], [0.4, 0.08, 0.3, 0.27, 0.7, 0.27, 0.6, 0.08], [0.6, 0.08, 0.56, 0.02, 0.7, -0.02, 1, 0]], j = min(2, floor(i / 12)), f = i / 12 - j, g = 1 - f, q = B[j], c = (o) => g * g * g * q[o] + 3 * g * g * f * q[o + 2] + 3 * g * f * f * q[o + 4] + f * f * f * q[o + 6]; return [c(0), c(1)]; });
+  const seam = (a, b, s) => { const u = [b[0] - a[0], b[1] - a[1]]; return TAB.map(([f, g]) => [a[0] + u[0] * f + u[1] * g * s, a[1] + u[1] * f - u[0] * g * s]); };
+  const side = (i, j, v) => (hash(i, j, v ? 11 : 12) < 0.5 ? 1 : -1), piece = (i, j) => [...seam([i, j], [i + 1, j], side(i, j, 0)), ...seam([i + 1, j], [i + 1, j + 1], side(i + 1, j, 1)), ...seam([i + 1, j + 1], [i, j + 1], -side(i, j + 1, 0)), ...seam([i, j + 1], [i, j], -side(i, j, 1))];
+
+  return {
+    // One country. The sky turns and settles, the mountain does not give, the river finds its way, the fields fit together, and the trains keep to their beat.
+    rLand(x, S, [l, m, d, k], t, p, hits = []) {
+      const T = t / LOOP, px = (z) => 0.02 * p.x * z, Q = ([a, b]) => [a * S, b * S];
+      // The sky: the levels of a hollow, drawn in towards the middle as they turn, and the states that come to rest in it, one after the other.
+      { const [L, M, D, K] = STA, c = [0.66 + px(0.3), 0.27], n = 10, gap = 0.092, f = 2 * fr(T * 5), turn = TAU * T * 3, C2 = cos, w = (r, a) => { const g = r * (1 + 0.17 * cos(2 * (a - turn + 1.6 * r)) + 0.03 * cos(3 * a + turn)); return [(c[0] + g * cos(a)) * S, (c[1] + g * sin(a)) * S]; };
+        x.save(); x.beginPath(); x.rect(0, 0, S, 0.6 * S); x.clip(); ink(x, M); x.fillRect(0, 0, S, 0.6 * S); nest(x, many(n + 2, (j) => gap * (j - f)).filter((r) => r > 0.002).map((r) => many(56, (i) => w(r, (i / 56) * TAU)))); ink(x, D); x.fill("evenodd"); if (S > 560) { pen(x, L, S / 300); x.stroke(); } // fine lines, for the large picture only: they cost a quarter of the frame
+        const go = (s, r0, a0) => w(r0 * exp(-0.2 * s), 1.55 * s + a0), star = (g, r0, a0, end) => { if (g > 0 && g < end) comet(x, many(24, (i) => go(max(0, g - i * 0.05), r0, a0)), (S / 24) * ease(g * 1.2) * (1 - ease((g - end + 2) / 2)), K); };
+        for (let i = 0; i < 2; i++) star(LOOP / 4 * fr(T * 4 + 0.35 + i / 2), 0.4, -0.9 + 2.6 * i, 10); for (const h of hits) if (h.y < 0.55) star(t - h.t, hypot(h.x - c[0], h.y - c[1]), atan2(h.y - c[1], h.x - c[0]), 9); x.restore(); }
+      // The mountain: a hard edge, and the ball that can only go along it.
+      { const [L, M, D, K] = LIM, y0 = 0.76, x0 = -0.09 + px(0.6), K0 = 0.155, sb = -0.1 + 0.32 * sin(TAU * T * 5 + 0.6), at = (s, w) => { const c = sqrt(K0 * exp(w * (1 - 0.42 * exp(-(((s - sb) / 0.4) ** 2)) * exp(-((w / 1.6) ** 2))))); return [(x0 + c * exp(s)) * S, (y0 - c * exp(-s)) * S]; }, row = (w) => many(46, (i) => at(-1.6 + i * 0.08, w));
+        const face = row(0), foot = [[S * 1.1, S * 0.8], [-S * 0.1, S * 0.8]]; fill(x, [...face, ...foot], M); nest(x, many(8, (j) => [...row(-0.36 * (j + 1)), ...foot])); ink(x, D); x.fill("evenodd"); line(x, face); pen(x, L, S / 50); x.stroke(); const b = at(sb, 0.25); ink(x, STA[2]); dot(x, ...b, S / 18); ink(x, K); dot(x, ...b, S / 22); }
+      // The fields and the river lie on one plane, seen from above. X to the side, Z away from us. What stands still is drawn once for each size: the hills with the fields, the river, and the viaduct.
+      const H = 0.6, eye = 0.33, G = (X, Z) => [0.5 + (X * 0.55) / Z, H + eye / Z], [FL, FM, FD, FK] = MOD, tone = [FM, FL, tint(FD, FM, 0.53), tint(FM, FL, 0.35)], own = ([i, j]) => tone[floor(hash(i, j, 3) * 4)], pick = [[2, 2], [5, 2], [1, 2], [6, 2], [2, 3]];
+      const F = (i, j, up = 0, z = 1) => once(["piece", i, j].join(), () => piece(i, j)).map(([a, b]) => { a = i + 0.5 + (a - i - 0.5) * z; b = j + 0.5 + (b - j - 0.5) * z; const Z = max(0.5, 2.45 - b * 0.52), q = G((a - 4) * 0.52, Z); return [q[0] * S, (q[1] - up / Z) * S]; });
+      const mid = (v) => [0.02 + 0.62 * sin(v * 3.3 + 0.5) * (1 - v * 0.7), 2.75 * (0.56 / 2.75) ** v], isle = (v) => sqrt(max(0, 1 - ((v - 0.66) / 0.15) ** 2)), way = (o) => (v) => o - 0.18 * ease((v - 0.4) / 0.2) * (1 - ease((v - 0.74) / 0.2));
+      const leaf = (name, draw) => once("land" + name + S, () => { const e = document.createElement("canvas"); e.width = Math.ceil(1.1 * S); e.height = Math.ceil(0.42 * S); const y = e.getContext("2d"); y.translate(0.05 * S, -0.58 * S); y.lineJoin = "round"; draw(y); return e; }), lay = (e, z = 1.4) => { x.globalAlpha = 1; x.drawImage(e, (px(z) - 0.05) * S, 0.58 * S); };
+      lay(leaf("a", (x) => { const [L, M, D] = OPT, hill = (y, a, w, h, c) => fill(x, [...many(44, (i) => { const X = -0.05 + i / 39; return Q([X, y + a * sin(w * X + h)]); }), [1.1 * S, S * 0.8], [-0.1 * S, S * 0.8]], c); hill(0.61, 0.04, 5, 1.2, D); hill(0.67, 0.03, 6, 3.2, tint(M, D, 0.35)); hill(0.71, 0.02, 7, 5, M); ink(x, FD); x.fillRect(-0.05 * S, 0.735 * S, 1.1 * S, 0.3 * S);
+        for (let j = 0; j < 4; j++) for (let i = max(0, j - 1); i < 8 - (j > 1) * (j - 1); i++) if (!pick.some((q) => q[0] === i && q[1] === j)) { fill(x, F(i, j), own([i, j])); pen(x, FD, (S / 260) * (1 + j * 0.6)); x.stroke(); } }));
+      const s = T * 10, now = floor(s), g = ease(fr(s) * 1.45), a = pick[mod(now, 5)], b = pick[mod(now + 1, 5)], fly = () => { const P = F(...a, 0.27 * (1 - g), ease(fr(s) * 6)); fill(x, P, own(a)); fill(x, P, FK, 1 - ease((fr(s) - 0.72) / 0.28)); pen(x, FD, S / 100); x.stroke(); };
+      for (const q of pick) { if (q === a) continue; const go = q === b ? 1 - ease((fr(s) - 0.72) / 0.28) : 1; if (go > 0.02) { fill(x, F(...q, 0, go), own(q)); pen(x, FD, (S / 260) * (1 + q[1] * 0.6)); x.stroke(); } } if (g > 0.98) fly(); // it has landed: the river goes over it
+      // The river parts round an island, and the gold way takes the better side.
+      const [l2, m2, d2, k2] = OPT; lay(leaf("b", (x) => { const bank = (o) => many(60, (i) => { const v = i / 59, [X, Z] = mid(v); return Q(G(X + (typeof o === "function" ? o(v) : o), Z)); }), band = (a, b, c) => fill(x, [...bank(a), ...bank(b).reverse()], c); band(-0.4, 0.4, d2); band(-0.34, 0.34, m2); band((v) => -0.2 - 0.07 * isle(v) ** 4, (v) => 0.2 + 0.07 * isle(v) ** 4, tint(m2, l2, 0.6)); fill(x, many(48, (i) => { const a = (i / 48) * TAU, v = 0.66 - 0.15 * cos(a), [X, Z] = mid(v); return Q(G(X + 0.1 * sin(a), Z)); }), d2); band(way(-0.042), way(0.042), k2); }));
+      for (let i = 0; i < 4; i++) { const v = fr(T * 8 + i / 4) * 1.12, [X, Z] = mid(v), q = G(X + way(0)(v), Z); for (const [z, c] of [[0.056, d2], [0.039, l2]]) { ink(x, c); x.beginPath(); x.ellipse((q[0] + px(1.4)) * S, q[1] * S, (z * S * 0.9) / Z, (z * S * 0.5) / Z, 0, 0, TAU); x.fill(); } }
+      // The line: every job has its place on the beat, and one of them is watched.
+      { const [L, M, D, K] = REA, y = 0.585, n = 5, w = 1 / n; lay(leaf("c", (x) => { ink(x, D); x.beginPath(); x.rect(-0.05 * S, y * S, 1.1 * S, (0.76 - y) * S); for (let i = -1; i <= n; i++) { const a = (i + 0.5) * w + 0.055, r = w * 0.4; x.moveTo((a + r) * S, 0.76 * S); x.lineTo((a + r) * S, (y + 0.04 + r) * S); x.arc(a * S, (y + 0.04 + r) * S, r * S, 0, PI, true); x.lineTo((a - r) * S, 0.76 * S); x.closePath(); } x.fill("evenodd"); ink(x, M); x.fillRect(-0.05 * S, y * S, 1.1 * S, 0.016 * S); }), 1);
+        const one = 0.23, N = 8, v = fr(T * 4) * N * one, len = [0.205, 0.14, 0.205, 0.205, 0, 0.205, 0.16, 0.205], h = 0.1; for (let i = 0; i < N; i++) { const a = mod(v + i * one, N * one) - 0.35; if (!len[i] || a > 1) continue; ink(x, D); box(x, (a - 0.008) * S, (y - h - 0.012) * S, (len[i] + 0.016) * S, (h + 0.016) * S, 0.024 * S); ink(x, i === 2 ? K : i % 2 ? L : tint(M, L, 0.35)); box(x, a * S, (y - h - 0.004) * S, len[i] * S, h * S, 0.018 * S); ink(x, D); dot(x, (a + len[i] - 0.034) * S, (y - h / 2) * S, 0.013 * S); } }
+      if (g <= 0.98) fly();
+    },
+  };
+});

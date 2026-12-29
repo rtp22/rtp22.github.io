@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#241245"/>
+      <stop offset="100%" stop-color="#140a2b"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- thin rhombus (violet) -->
+  <polygon points="32,10 41,32 32,54 23,32" fill="#6d4bb0" stroke="#a989e6" stroke-width="1.2"/>
+  <!-- fat rhombus (gold) -->
+  <polygon points="14,32 32,22 50,32 32,42" fill="#c9962f" stroke="#f0c873" stroke-width="1.2"/>
+  <circle cx="32" cy="32" r="3.4" fill="#fff7e8" stroke="#d8c49a" stroke-width="0.8"/>
+</svg>

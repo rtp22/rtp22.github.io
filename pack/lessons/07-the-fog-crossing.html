@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>The Fog Crossing</title>
+<link rel="stylesheet" href="font/lessons.css">
+<body>
+<script>
+// The train ferry of lecture 7, as a model and nothing else. Degrees and seconds of ship time throughout.
+//   rudder to heading, the textbook ship:  T ṙ + ṙate = Ks (δ + d),  ψ' = ṙate        (ṙate the rate of turn)
+//   the steering engine lags the order:    Tr δ' = u − δ, and the rudder stops at ±RMAX
+//   the autopilot:                          u = K e + I,  I' = (K/Ti) e while the reset is on,  e = r − ψ
+// Wind and waves push on the hull as extra rudder would: d, in degrees of rudder, enters before the ship's own
+// integrator. So G_P(s) = Ks / (s (1 + sT)(1 + sTr)) and G_0 = G_R G_P with G_R = K or K(1 + 1/(Ti s)).
+// The reset can be off, on, or frozen: frozen, it holds what it had and adds nothing more.
+// A ghost runs beside the ferry in the same sea: the same ship with the helm lashed amidships, or the other load.
+(() => {
+  const RMAX = 35, DT = .05, V = 7.2;                       // V: 14 knots, in m/s
+  const SHIPS = { ballast: { Ks: .1, T: 10, label: "empty" }, loaded: { Ks: .07, T: 16, label: "loaded" } }, TR = 3;
+  const NM = 1852;
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+  // ---------- the sea: what pushes on the hull, in degrees of rudder ----------
+  // gusts: [{t0, len, A}] a raised-cosine gust; waves: [{A, period, ph}]; gale: {t0, A}; course: {alter: {t0, deg}, arc, arcs: [{t0, rate, until}]}
+  function push(sea, t) {
+    let d = 0;
+    for (const g of sea.gusts || []) if (t >= g.t0 && t <= g.t0 + g.len) d += g.A * .5 * (1 - Math.cos(2 * Math.PI * (t - g.t0) / g.len));
+    for (const w of sea.waves || []) d += w.A * Math.sin(2 * Math.PI * t / w.period + (w.ph || 0));
+    if (sea.gale && t >= sea.gale.t0) d += sea.gale.A;
+    return d;
+  }
+  // the course ordered, relative to the course laid for the crossing
+  function order(sea, t) {
+    const c = sea.course || {}; let r = 0;
+    if (c.alter && t >= c.alter.t0) r += c.alter.deg;
+    for (const a of [c.arc, ...(c.arcs || [])]) if (a && t >= a.t0) r += a.rate * (Math.min(t, a.until ?? Infinity) - a.t0);
+    return r;
+  }
+
+  // ---------- one hull ----------
+  const hull = (load, steer) => ({ load, steer, psi: 0, rate: 0, del: 0, I: 0, z: 0, x: 0 });
+  // steer: {K, Ti, reset: "off" | "on" | "frozen", hold} or null for the helm lashed amidships; hold, a rudder ordered and held whatever the gap
+  function deriv(h, s, r, d) {
+    const P = SHIPS[h.load], e = r - s.psi, st = h.steer;
+    const u = st ? (st.hold != null ? st.hold : clamp(st.K * e + s.I, -RMAX, RMAX)) : 0;
+    return { psi: s.rate, rate: (P.Ks * (s.del + d) - s.rate) / P.T, del: (u - s.del) / TR, I: st && st.reset === "on" ? st.K / st.Ti * e : 0, z: V * Math.sin((s.psi - r) * Math.PI / 180), x: V * Math.cos((s.psi - r) * Math.PI / 180), u };
+  }
+  const KEYS = ["psi", "rate", "del", "I", "z", "x"];
+  function adv(h, sea, t, dt) {
+    const r0 = order(sea, t), rh = order(sea, t + dt / 2), r1 = order(sea, t + dt), d0 = push(sea, t), dh = push(sea, t + dt / 2), d1 = push(sea, t + dt);
+    const add = (a, b, k) => Object.fromEntries(KEYS.map(q => [q, a[q] + k * b[q]]));
+    const k1 = deriv(h, h, r0, d0), k2 = deriv(h, add(h, k1, dt / 2), rh, dh), k3 = deriv(h, add(h, k2, dt / 2), rh, dh), k4 = deriv(h, add(h, k3, dt), r1, d1);
+    for (const q of KEYS) h[q] += dt / 6 * (k1[q] + 2 * k2[q] + 2 * k3[q] + k4[q]);
+    h.del = clamp(h.del, -RMAX, RMAX);
+  }
+
+  // A voyage: the ferry, and a ghost if asked, from rest on the course laid, at t = 0.
+  // set: {K, Ti, reset, hold, load, ghost: null | "lashed" | "ballast" | "loaded"}
+  function voyage(set, sea) {
+    const steer = () => ({ K: set.K, Ti: set.Ti ?? 150, reset: set.reset || "off", hold: set.hold ?? null });
+    const v = { t: 0, sea, ship: hull(set.load || "ballast", steer()), ghost: null };
+    if (set.ghost) v.ghost = hull(set.ghost === "lashed" ? set.load || "ballast" : set.ghost, set.ghost === "lashed" ? null : steer());
+    v.retune = o => { for (const h of [v.ship, v.ghost]) if (h && h.steer) { Object.assign(h.steer, o) } };
+    v.step = dt => { const n = Math.max(1, Math.round(dt / DT)), h = dt / n; for (let i = 0; i < n; i++) { adv(v.ship, sea, v.t, h); if (v.ghost) adv(v.ghost, sea, v.t, h); v.t += h } };
+    v.r = () => order(sea, v.t); v.d = () => push(sea, v.t);
+    v.u = () => { const st = v.ship.steer; return st.hold != null ? st.hold : clamp(st.K * (v.r() - v.ship.psi) + v.ship.I, -RMAX, RMAX) };
+    return v;
+  }
+  // A run sampled every `every` s of ship time: {t, r, d, y, del, I, z, gy (ghost's heading), gz}
+  function run(set, sea, T, every = 1) {
+    const v = voyage(set, sea), out = [];
+    for (let i = 0, n = Math.round(T / every); i <= n; i++) {
+      out.push({ t: v.t, r: v.r(), d: v.d(), y: v.ship.psi, del: v.ship.del, I: v.ship.I, z: v.ship.z, x: v.ship.x, gy: v.ghost ? v.ghost.psi : null, gz: v.ghost ? v.ghost.z : null });
+      if (i < n) v.step(every);
+    }
+    return out;
+  }
+
+  // ---------- the frequency domain: G_0(iω), S(iω) for a setting ----------
+  const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+  const div = (a, b) => { const q = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / q, (a[1] * b[0] - a[0] * b[1]) / q] };
+  const abs = a => Math.hypot(a[0], a[1]);
+  function GP(load, w) { const P = SHIPS[load || "ballast"]; return div([P.Ks, 0], mul([0, w], mul([1, w * P.T], [1, w * TR]))) }
+  function G0(set, w) { let g = mul([set.K, 0], GP(set.load, w)); if (set.reset === "on") g = mul(g, [1, -1 / (w * (set.Ti ?? 150))]); return g }
+  const S = (set, w) => div([1, 0], [1 + G0(set, w)[0], G0(set, w)[1]]);
+  const sAbs = (set, w) => abs(S(set, w));
+  // The peak of |S| and where it is, the frequency where |S| first reaches 1, and whether the loop is stable
+  function read(set) {
+    let Ms = 0, wMs = 0, w1 = null;
+    for (let i = 0; i <= 6000; i++) { const w = 10 ** (-4 + 4 * i / 6000), g = sAbs(set, w); if (g > Ms) { Ms = g; wMs = w } if (w1 === null && g >= 1) w1 = w }
+    return { Ms, wMs, w1, stable: stable(set) };
+  }
+  // Routh on the closed loop's characteristic polynomial: s(1+sT)(1+sTr) + K Ks, times (Ti s) with the reset on
+  function stable(set) {
+    const P = SHIPS[set.load || "ballast"], k = set.K * P.Ks, a3 = P.T * TR, a2 = P.T + TR;
+    if (set.reset !== "on") return k > 0 && a2 * 1 > a3 * k;
+    const Ti = set.Ti ?? 150;   // Ti a3 s^4 + Ti a2 s^3 + Ti s^2 + k Ti s + k
+    const b = [Ti * a3, Ti * a2, Ti, k * Ti, k], c1 = (b[1] * b[2] - b[0] * b[3]) / b[1], c2 = (c1 * b[3] - b[1] * b[4]) / c1;
+    return k > 0 && c1 > 0 && c2 > 0;
+  }
+  // The largest K at which the loop is stable, without the reset: a2 / (a3 Ks)
+  const kMax = (load = "ballast") => { const P = SHIPS[load]; return (P.T + TR) / (P.T * TR * P.Ks) };
+
+  // ---------- reading a run ----------
+  // a sinusoid's amplitude in a run, from its last `cycles` periods: half the swing
+  function amp(tr, key, period, cycles = 3) { const t1 = tr.at(-1).t, q = tr.filter(p => p.t >= t1 - cycles * period).map(p => p[key]); return (Math.max(...q) - Math.min(...q)) / 2 }
+  // where she reaches the coast if she holds her heading now: the offset made, and the rest of the way at this heading
+  const landfall = (z, err, togo) => z + togo * Math.tan(err * Math.PI / 180);
+
+  globalThis.Ship = { SHIPS, TR, RMAX, V, NM, push, order, voyage, run, GP, G0, S, sAbs, read, stable, kMax, amp, landfall, clamp };
+})();
+</script>
+<script>
+// Lecture 7's explainer as data: the fourteen steps, their runs and verdicts.
+// No DOM here, so a test plays every run headless and holds each verdict the picture will show.
+// A step: {short, part, title, q, text (board html), plot, answer (board html), plotAnswer, runs, verdict, auto,
+// dials, view}. A run is played as segments in turn; each seg: {label, sea, set, ghost, T, speed, every, quiet, cont}.
+// quiet: played at once when the run starts; cont: goes on from the last seg's voyage with set applied.
+(() => {
+  const Sh = Ship, NM = Sh.NM;
+
+  // ---------- the seas ----------
+  const ALTER = { course: { alter: { t0: 20, deg: 20 } } };
+  const GUST = { gusts: [{ t0: 20, len: 240, A: 3 }] };
+  const WIND = { waves: [{ A: 3, period: 300, ph: Math.PI / 2 }] }, SWELL = { waves: [{ A: 3, period: 80, ph: Math.PI / 2 }] }, CHOP = { waves: [{ A: 3, period: 6, ph: Math.PI / 2 }] };
+  const GUSTY = { waves: [{ A: 1.2, period: 600 }, { A: 1, period: 360, ph: 1 }, { A: .8, period: 240, ph: 2 }] };
+  const ARC = { course: { arc: { t0: 20, rate: .2, until: 1e6 } } };
+  const GALE = { gale: { t0: 20, A: 2 } };
+  const TRIP = 60 * NM / Sh.V;   // 110 km at 14 knots, in s
+  const CROSSING = {
+    waves: [{ A: .8, period: 600 }, { A: .6, period: 360, ph: 1 }, { A: 1, period: 80 }, { A: 1, period: 50, ph: 2 }, { A: 1, period: 35, ph: 4 }],
+    gusts: [{ t0: 1800, len: 240, A: 3 }], course: { arcs: [{ t0: 7200, rate: .2, until: 7350 }, { t0: 7350, rate: -.2, until: 7500 }] }, gale: { t0: TRIP - 3600, A: 2 },
+  };
+  const ENTRANCE = 200;   // m wide
+
+  // ---------- reading a run ----------
+  const last = h => h.at(-1), peak = (h, f) => Math.max(...h.map(f));
+  const swing = (h, k, from) => { const q = h.filter(p => p.t >= from).map(p => p[k]); return Math.max(...q) - Math.min(...q) };
+  const f1 = x => (Math.abs(x) < .05 ? 0 : x).toFixed(1), f2 = x => x.toFixed(2);
+  const over = h => (peak(h, p => p.y) - 20) / 20 * 100;
+  const off = z => Math.abs(z) >= 1000 ? `${(Math.abs(z) / 1000).toFixed(1)} km` : `${Math.round(Math.abs(z))} m`;
+
+  // ---------- the board's pieces ----------
+  const i = s => `<i>${s}</i>`, sub = (a, b) => `<i>${a}</i><sub>${b}</sub>`;
+  const GP = sub("G", "<i>P</i>"), G0 = sub("G", "0"), MS = sub("M", "<i>s</i>"), TI = sub("T", "<i>i</i>");
+  const fr = (n, d) => `<span class="fr"><span>${n}</span><span>${d}</span></span>`;
+  const eq = s => `<div class="eq">${s}</div>`;
+  const P = s => `<p>${s}</p>`, DO = s => `<p class="do">${s}</p>`;
+
+  // block diagrams, as on the sheets: a small summation circle, the minus a −1 block. Each part fades in after the last.
+  const AR = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" class="ar"/></marker></defs>`;
+  const ln = (x1, y1, x2, y2) => `<line class="ln" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah)"/>`;
+  const box = (x, y, w, h, inner, name) => `<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}" rx="2"/>${inner}${name ? `<text class="nm" x="${x + w / 2}" y="${y + h + 15}" text-anchor="middle">${name}</text>` : ""}`;
+  const tx = (x, y, s, cls = "") => `<text class="${cls}" x="${x}" y="${y}" text-anchor="middle">${s}</text>`;
+  const frac = (x, y, w, n, d) => `${tx(x, y - 5, n, "sm")}<line class="ln thin" x1="${x - w / 2}" y1="${y}" x2="${x + w / 2}" y2="${y}"/>${tx(x, y + 14, d, "sm")}`;
+  const sig = (x, y, s, word) => `<text class="sig" x="${x}" y="${y}">${s}</text>${word ? `<text class="nm" x="${x}" y="${y + 50}">${word}</text>` : ""}`;
+  const sum = (x, y) => `<circle class="bx" cx="${x}" cy="${y}" r="6"/>`;
+  const minus = (xr, xl, y, yb) => `<path class="ln" d="M${xr},${y} L${xr},${yb} L${(xr + xl) / 2 + 20},${yb}" marker-end="url(#ah)"/>${box((xr + xl) / 2 - 20, yb - 13, 40, 26, tx((xr + xl) / 2, yb + 5, "−1"))}<path class="ln" d="M${(xr + xl) / 2 - 20},${yb} L${xl},${yb} L${xl},${y + 7}" marker-end="url(#ah)"/>`;
+  const svg = (w, h, label, parts) => `<svg class="dia" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">${AR}${parts.map((p, k) => `<g class="bld" style="animation-delay:${(k * .3).toFixed(2)}s">${p}</g>`).join("")}</svg>`;
+
+  const D_LOOP = svg(470, 150, "Block diagram: r and the minus heading meet at a sum, giving the gap e; the autopilot K gives the rudder ordered u; the ship G_P gives the heading y, fed back through −1", [
+    `${ln(4, 40, 42, 40)}${sig(8, 32, "r", "")}<text class="nm" x="4" y="62">course</text>${sum(48, 40)}`,
+    `${ln(54, 40, 110, 40)}${sig(66, 32, "e")}<text class="nm" x="64" y="62">gap</text>`,
+    `${box(110, 22, 70, 36, tx(145, 46, "K", "it"), "the autopilot")}`,
+    `${ln(180, 40, 262, 40)}${sig(196, 32, "u")}<text class="nm" x="190" y="62">rudder ordered</text>`,
+    `${box(262, 22, 76, 36, tx(300, 46, `G<tspan class="sb" dy="4">P</tspan>`, "it"), "the ship")}`,
+    `${ln(338, 40, 464, 40)}${sig(420, 32, "y")}<text class="nm" x="400" y="62">heading</text>`,
+    minus(400, 48, 40, 128),
+  ]);
+  const D_SHIP = svg(470, 112, "Block diagram of the ship: the rudder ordered u through the steering engine gives the rudder angle, through the hull the rate of turn, and adding up gives the heading y", [
+    `${ln(4, 40, 40, 40)}${sig(10, 32, "u")}`,
+    box(40, 14, 92, 52, frac(86, 40, 70, "1", "1 + 3s"), "steering engine"),
+    `${ln(132, 40, 182, 40)}<text class="nm" x="138" y="30">rudder</text>`,
+    box(182, 14, 92, 52, frac(228, 40, 70, "0.1", "1 + 10s"), "hull"),
+    `${ln(274, 40, 340, 40)}<text class="nm" x="278" y="30">turn rate</text>`,
+    box(340, 14, 60, 52, frac(370, 40, 30, "1", "s"), "adding up"),
+    `${ln(400, 40, 464, 40)}${sig(440, 32, "y")}`,
+  ]);
+  const D_PUSH = svg(470, 150, "Block diagram: the push d adds to the rudder between the steering engine and the hull, then passes the hull and the adding up to the heading y", [
+    `${ln(4, 50, 30, 50)}${sig(6, 42, "r")}${sum(36, 50)}${ln(42, 50, 72, 50)}${sig(50, 42, "e")}`,
+    box(72, 32, 46, 36, tx(95, 56, "K", "it")),
+    `${ln(118, 50, 150, 50)}${sig(126, 42, "u")}`,
+    box(150, 26, 84, 48, frac(192, 50, 64, "1", "1 + 3s"), "engine"),
+    `${ln(234, 50, 266, 50)}${sum(272, 50)}`,
+    `${ln(272, 8, 272, 43)}<text class="sig pen" x="280" y="18">d</text><text class="nm pen" x="292" y="18">push</text>`,
+    `${ln(278, 50, 300, 50)}${box(300, 26, 112, 48, frac(356, 50, 96, "0.1", "s(1 + 10s)"), "hull, adding up")}`,
+    `${ln(412, 50, 466, 50)}${sig(446, 42, "y")}`,
+    minus(436, 36, 50, 134),
+  ]);
+  const D_INT = svg(470, 178, "Block diagram: the gap e feeds two blocks side by side, K and the counter K over Ti s; their outputs add into u, which drives the ship G_P", [
+    `${ln(4, 44, 30, 44)}${sig(6, 36, "r")}${sum(36, 44)}${ln(42, 44, 70, 44)}${sig(50, 36, "e")}`,
+    box(96, 26, 70, 36, tx(131, 50, "K", "it")),
+    `<path class="ln pen" d="M70,44 L70,104 L96,104" marker-end="url(#ah)"/><line class="ln" x1="70" y1="44" x2="96" y2="44" marker-end="url(#ah)"/>${box(96, 82, 70, 44, frac(131, 104, 50, "K", `T<tspan class="sb" dy="4">i</tspan><tspan dy="-4">s</tspan>`), "the counter")}`,
+    `${ln(166, 44, 206, 44)}<path class="ln" d="M166,104 L212,104 L212,51" marker-end="url(#ah)"/>${sum(212, 44)}`,
+    `${ln(218, 44, 290, 44)}${sig(240, 36, "u")}${box(290, 26, 76, 36, tx(328, 50, `G<tspan class="sb" dy="4">P</tspan>`, "it"), "the ship")}`,
+    `${ln(366, 44, 464, 44)}${sig(440, 36, "y")}`,
+    minus(420, 36, 44, 160),
+  ]);
+
+  // ---------- the steps ----------
+  const STEPS = [
+    { short: "Crossing", part: "The setting", title: "The crossing", view: { harbour: true, marks: [], box: false },
+      text: P("November 1923. A train ferry carries railway wagons from Trelleborg in Sweden to Sassnitz in Germany: 110 km across the Baltic, four hours. She sails at eleven at night.") +
+        P("Tonight there is fog. Nobody on board will see land before Sassnitz. She must pass through a harbour entrance 200 m wide, steering by compass alone."),
+      plot: { kind: "map" } },
+
+    { short: "Marks", part: "The setting", title: "The marks", view: { pose: { y: -8, r: 0, del: 0 }, marks: ["r", "y", "e", "rudder"], reveal: true, box: false },
+      text: P("Her heading is the direction she points. Four marks show what matters.") +
+        `<p data-mark="r"><span class="key r"></span>The red dashed course line: the direction she should point, ${i("r")}.</p>` +
+        `<p data-mark="y"><span class="key y"></span>The black heading line, through the dot at her front: the direction she points, ${i("y")}.</p>` +
+        `<p data-mark="e"><span class="key e"></span>The red wedge between them: the gap, how many degrees off course she is.</p>` + eq(`${i("e")} = ${i("r")} − ${i("y")}`) +
+        `<p data-mark="rudder"><span class="key rudder"></span>The brass bar at her back: the rudder, with its angle written beside it.</p>` },
+
+    { short: "Autopilot", part: "The setting", title: "The autopilot", q: "What does the autopilot do when the course line moves?", auto: true,
+      text: P(`A new autopilot steers her. It measures the gap and orders rudder in proportion to it, ${i("u")}. The knob on its box sets ${i("K")}: degrees of rudder for each degree of gap.`) + eq(`${i("u")} = ${i("K")} ${i("e")}`) +
+        DO("It runs by itself: the course line swings 20° to the right. Watch the gap and the rudder."),
+      runs: [{ sea: ALTER, set: { K: .5 }, T: 360, speed: 30 }],
+      verdict: R => `On the new course, ${f1(last(R[0].hist).y)}°`,
+      answer: P("The gap opens, so the autopilot orders rudder. The rudder turns her toward the course line, and the gap shrinks to nothing.") +
+        P("As a block diagram, built block by block:") + D_LOOP },
+
+    { short: "Ship", part: "The setting", title: "The ship", q: "The rudder is held at 2°. What does her heading do?", auto: true, view: { marks: ["y", "rudder"] },
+      text: P("The autopilot is off, and the rudder is held at 2°.") + DO("It runs by itself. Watch the heading line."),
+      runs: [{ sea: {}, set: { K: .5, hold: 2 }, T: 120, speed: 8 }],
+      plot: { kind: "time", lines: ["y"], range: [-2, 25], unit: "heading y (°)" }, plotAnswer: "none",
+      verdict: R => { const h = R[0].hist; return `Still turning, ${f1((last(h).y - h.at(-21).y) / 20)}° a second` },
+      answer: P(`She keeps turning, 0.2° every second, for as long as the rudder is held. Her heading adds up all her turning, so the ship contains an integrator, 1/${i("s")}.`) +
+        P("The steering engine takes about 3 s to move the rudder, and the hull about 10 s to come up to its new rate of turn. The ship as three blocks:") + D_SHIP +
+        eq(`${GP}(${i("s")}) = ${fr("0.1", `${i("s")}(1 + 10${i("s")})(1 + 3${i("s")})`)}`) },
+
+    { short: "Gust", part: "Sheet 1 · Disturbances in the loop", title: "A gust", q: "How far does a gust turn her, with the autopilot off and with it on?", view: { marks: ["r", "y", "e", "rudder", "d"] },
+      text: P(`A gust presses on her front for four minutes: the blue arrow, ${i("d")}. It is labelled with the rudder angle that would turn her as hard, up to 3°.`) +
+        P("Beside her, a dashed copy of the ferry has the autopilot off.") + DO("Press Run. Watch both heading lines."),
+      runs: [{ sea: GUST, set: { K: .5 }, ghost: "lashed", T: 900, speed: 45 }],
+      plot: { kind: "time", lines: ["y", "gy"], range: [-5, 40], unit: "heading y (°)" }, plotAnswer: "none",
+      verdict: R => { const h = R[0].hist; return `Off: ${last(h).gy.toFixed(0)}° for good. On: ${f1(peak(h, p => Math.abs(p.y)))}° at most, then back` },
+      answer: P("Off: she turns 36° and stays there, since nothing turns her back. On: she goes 6° off course while the push lasts (the gap reads −6°), and comes back when it stops.") +
+        P("The push turns her as rudder would, so it enters between the steering engine and the hull:") + D_PUSH +
+        P(`With the autopilot off, the push reaches ${i("y")} through the blocks after it, the hull and the adding up. With it on, the loop multiplies that by the sensitivity function ${i("S")} = 1/(1 + ${G0}), where ${G0} = ${i("K")} ${GP} is the loop transfer function:`) +
+        eq(`${i("Y")} = ${i("S")} · ${fr("0.1", `${i("s")}(1 + 10${i("s")})`)} · ${i("D")}`) },
+
+    { short: "Seas", part: "Sheet 2 · Damping disturbances", title: "Three seas", q: "Which of three seas does the autopilot calm: a wind that comes and goes every 5 minutes, long waves every 80 s, or short waves every 6 s?",
+      text: P("Each sea pushes her to and fro as the blue arrow shows.") + DO("Press Run. The three seas play in turn, each with the dashed autopilot-off copy beside her. Watch how far each heading line swings."),
+      runs: [
+        { label: "Sea 1 of 3: wind, every 5 minutes", sea: WIND, set: { K: .5 }, ghost: "lashed", T: 1200, speed: 80, period: 300, range: 15 },
+        { label: "Sea 2 of 3: long waves, every 80 s", sea: SWELL, set: { K: .5 }, ghost: "lashed", T: 640, speed: 40, period: 80, range: 5 },
+        { label: "Sea 3 of 3: short waves, every 6 s", sea: CHOP, set: { K: .5 }, ghost: "lashed", T: 300, speed: 20, every: .15, period: 6, range: .05 }],
+      plot: { kind: "time", lines: ["y", "gy"], perSeg: true, unit: "heading y (°)" },
+      ratios: R => R.map(r => { const q = r.hist.filter(p => p.t >= r.seg.T - 2 * r.seg.period), sw = k => Math.max(...q.map(p => p[k])) - Math.min(...q.map(p => p[k])); return { period: r.seg.period, ratio: sw("y") / sw("gy") } }),
+      verdict(R) { const [a, b, c] = this.ratios(R); return `Wind: ${f2(a.ratio)} of the swing. Long waves: ${f2(b.ratio)} times. Short waves: the same either way, ${f2(c.ratio)}` },
+      answer: P("Only the wind: she swings 0.44 times as far. The long waves swing her 1.45 times as far. The short waves hardly turn her, autopilot or not: the plot had to zoom in to show their swing, and the two curves matched.") +
+        P(`The three dots lie on one curve, the gain plot of ${i("S")}. Where it is below 1 the autopilot calms a sea; above 1 it makes it worse.`) +
+        eq(`swing on ÷ swing off = |${i("S")}(${i("i")}ω)|<br>ω = 2π / period`),
+      plotAnswer: { kind: "gain", curves: [{ K: .5 }], dots: true } },
+
+    { short: "Gusty wind", part: "Sheet 2 · Damping disturbances", title: "A gusty wind", q: "Does the autopilot calm a gusty wind?",
+      text: P("A gusty wind is several slow waves added together. This one is three: every 10, 6 and 4 minutes. The plot shows the push as a thick line and its three waves as thin grey lines.") +
+        DO("Press Run. On the picture, watch how far each heading line swings: with the autopilot on, and on the dashed copy with it off."),
+      runs: [{ sea: GUSTY, set: { K: .5 }, ghost: "lashed", T: 1500, speed: 75 }],
+      plot: { kind: "time", lines: ["d"], waves: GUSTY.waves, range: [-3.2, 3.2], unit: "push d (° of rudder)" },
+      verdict: R => { const h = R[0].hist, k = swing(h, "y", 750) / swing(h, "gy", 750); return `On: ${f2(k)} of the swing, about a third` },
+      answer: P(`Yes: she swings a third as far. Each of its waves is slow, so each lies where |${i("S")}| is below 1. A slow push changes little in the minute she takes to answer, so the autopilot keeps up.`),
+      plotAnswer: { kind: "gain", curves: [{ K: .5 }], marks: [600, 360, 240] } },
+
+    { short: "Gain", part: "Sheet 3 · Maximum sensitivity", title: "More gain", q: "Does a larger K cost anything?", view: { marks: ["r", "y", "e", "rudder"] },
+      text: DO("Press Run to watch a 20° course change at K = 0.5, then at K = 2. Watch the heading line: does it swing past the course line before it settles?"),
+      runs: [{ label: "Run 1 of 2: K = 0.5", sea: ALTER, set: { K: .5 }, T: 450, speed: 30 }, { label: "Run 2 of 2: K = 2", sea: ALTER, set: { K: 2 }, T: 450, speed: 30 }],
+      plot: { kind: "time", lines: ["r", "y"], range: [-2, 35], unit: "heading y (°)" },
+      verdict: R => `K = 0.5: overshoot ${over(R[0].hist).toFixed(0)} %. K = 2: overshoot ${over(R[1].hist).toFixed(0)} %`,
+      answer: P(`Yes. Both end on 20.0°, but the overshoot is 56 % at ${i("K")} = 2 against 10 % at ${i("K")} = 0.5.`) +
+        P(`The gain plot shows the price another way. A larger ${i("K")} pushes the curve down at slow seas, but its peak grows from 1.45 to 3.4: seas met every 47 s would swing her 3.4 times as far as with the autopilot off.`),
+      plotAnswer: { kind: "gain", curves: [{ K: .5 }, { K: 2 }] } },
+
+    { short: "Margin", part: "Sheet 3 · Maximum sensitivity", title: "The margin", q: "How close does the Nyquist curve come to −1?", dials: { K: { lo: .2, hi: 5, v: .5, snap: [.5, 1, 2, 4.33] } },
+      text: DO("Set K to 0.5, then 2, with the dial beside Go. Read the radius of the dashed circle about −1 that just touches the curve."),
+      plot: { kind: "nyquist" },
+      answer: P(`${i("K")} = 0.5: the circle's radius is 0.69. ${i("K")} = 2: 0.29. Above ${i("K")} = 4.33 the curve passes −1 and the loop is unstable.`) +
+        P(`The radius is the shortest distance from −1, and the peak of |${i("S")}| is one over it:`) +
+        eq(`${MS} = max |${i("S")}(${i("i")}ω)| = ${fr("1", `min |1 + ${G0}(${i("i")}ω)|`)}`) +
+        P(`${MS} = 1.45 at ${i("K")} = 0.5 and 3.4 at ${i("K")} = 2. Aim for ${MS} between 1.2 and 2.`) },
+
+    { short: "Turn", part: "Sheet 4 · Stationary error", title: "A steady turn", q: "A course change ends with no gap. Does a steady turn?", view: { turn: true },
+      text: P(`To pass a sandbank, the course line turns 0.2° every second. A course that turns at a steady rate is a ramp: ${i("r")} = 0.2 ${i("t")}. The picture turns with it, so the ferry stays in view.`) +
+        DO("Press Run to watch at K = 0.5, then at K = 2. Watch the gap."),
+      runs: [{ label: "Run 1 of 2: K = 0.5", sea: ARC, set: { K: .5 }, T: 600, speed: 40 }, { label: "Run 2 of 2: K = 2", sea: ARC, set: { K: 2 }, T: 600, speed: 40 }],
+      plot: { kind: "time", lines: ["e"], range: [-1, 6], unit: "gap e (°)" },
+      verdict: R => `Gap ${f1(last(R[0].hist).r - last(R[0].hist).y)}° at K = 0.5; ${f1(last(R[1].hist).r - last(R[1].hist).y)}° at K = 2`,
+      answer: P(`No. The gap stays open: 4° at ${i("K")} = 0.5 and 1° at ${i("K")} = 2. To keep turning she needs her rudder kept turned, and the autopilot keeps it turned only while there is a gap. This is a stationary error.`) +
+        eq(`${i("e")}(${i("t")}) → ${fr("0.2", `0.1 ${i("K")}`)} = ${fr("2", i("K"))} degrees`) +
+        P(`It is the final value of ${i("E")} = ${i("S")} ${i("R")}, with ${i("R")} = 0.2/${i("s")}².`) },
+
+    { short: "Integral", part: "Sheet 5 · Integrators in the loop", title: "Integral action", q: "With integral action, is the gap on the steady turn closed?", view: { turn: true, counter: "fit" },
+      text: P("The first mate fits a counter to the box. It adds up the gap over time. Its pointer, marked “rudder added”, turns while there is a gap and shows how much rudder the counter adds. This is integral action.") +
+        eq(`${i("u")} = ${i("K")} ( ${i("e")} + ${fr("1", TI)} ∫ ${i("e")} d${i("t")} ),&ensp; ${TI} = 150 s`) +
+        P(`The counter is a new block beside ${i("K")}. Their outputs add into ${i("u")}:`) + D_INT +
+        DO("Press Run: the same steady turn at K = 0.5. Watch the gap, the counter and the rudder."),
+      runs: [{ sea: ARC, set: { K: .5, reset: "on" }, T: 900, speed: 45 }],
+      plot: { kind: "time", lines: ["e"], range: [-1, 6], unit: "gap e (°)" },
+      verdict: R => `Gap closed: ${f1(last(R[0].hist).r - last(R[0].hist).y)}°`,
+      answer: P("Yes. The gap opens to 4.3°, the counter turns, and the gap shuts. The counter then stops and holds the rudder that keeps her turning.") +
+        P("The loop now has two integrators: the counter, and the adding up in the ship. To follow a turning course, two integrators anywhere in the loop will do. A steady push is a different matter, as the frozen counter shows next.") },
+
+    { short: "Frozen", part: "Sheet 6 · Integrators in the controller", title: "Frozen", q: "The counter is frozen. In a steady strong wind, does she stay on course?", view: { counter: "freeze", marks: ["r", "y", "e", "rudder", "d"] },
+      text: P(`Spray freezes on the box. The counter's pointer is stuck at zero, so the autopilot is ${i("K")} alone.`) +
+        P("Then the wind gets up and stays. It pushes as hard as 2° of rudder would, for as long as it blows: a step. To hold her straight, the rudder must push back with 2°.") +
+        DO("Press Run. Watch the gap and the rudder."),
+      runs: [{ sea: GALE, set: { K: .5, reset: "frozen" }, T: 420, speed: 21 }],
+      plot: { kind: "time", lines: ["y"], range: [-1, 6], unit: "heading y (°)", win: 1020 },
+      verdict: R => `Frozen: ${f1(last(R[0].hist).y)}° off course, for as long as the wind blows`,
+      answer: P(`No. She goes 4° off course and stays there (the gap reads −4°). ${i("K")} alone orders rudder only from a gap, so to keep 2° of rudder against the push at ${i("K")} = 0.5 it needs a gap of 4°:`) +
+        eq(`${i("e")} = ${fr("2°", i("K"))} = 4°`) },
+
+    { short: "Thawed", part: "Sheet 6 · Integrators in the controller", title: "Thawed", q: "With the counter working again, does she come back on course?", view: { counter: "frozen", marks: ["r", "y", "e", "rudder", "d"] },
+      text: P("The first mate pours hot water from a kettle over the counter. The run goes on from the frozen one, in the same wind.") + DO("Press Run. Watch the pointer, the rudder and the gap."),
+      runs: [{ quiet: true, sea: GALE, set: { K: .5, reset: "frozen" }, T: 420 }, { cont: true, thaw: true, set: { reset: "on" }, T: 600, speed: 30 }],
+      plot: { kind: "time", lines: ["y"], range: [-1, 6], unit: "heading y (°)", win: 1020 },
+      verdict: R => `Thawed: back on course, ${f1(Math.abs(last(R[1].hist).y))}° off`,
+      answer: P("Yes. The counter turns while there is a gap, and adds rudder until it gives the 2° against the push by itself (−2° on the picture). Then the gap is gone: she is back within 0.4° about five minutes after the thaw.") +
+        P("Against a push that stays, only an integrator in the autopilot removes the stationary error. The ship's own adding up is in the loop too, but it cannot keep the rudder turned.") },
+
+    { short: "Whole crossing", part: "Your turn", title: "The whole crossing", q: "Set K and integral action, and take her all the way to Sassnitz. Can you pass within 100 m of the middle of the entrance, with Mₛ at most 2?",
+      view: { turn: true, crossing: true, counter: "on", marks: ["r", "y", "e", "rudder", "d"] },
+      dials: { K: { lo: .2, hi: 3, v: .5, snap: [.32, .5, .9, 1, 2] }, reset: { v: "off" } },
+      text: P("The whole crossing in about a minute: the gusty wind and the waves all the way, a gust after half an hour, a turn round the sandbank and back after two hours, and a strong steady wind for the last hour.") +
+        P("While she points off course she drifts sideways. The plot shows how far she is from the planned course, all the way across. The company's rule, Mₛ at most 2, keeps a margin, so she stays steady even if she answers the rudder a little differently than the model says.") +
+        DO("Set the dials beside Go, press Run, and read where she arrives. Turning a dial afterwards runs her again."),
+      runs: [{ sea: CROSSING, T: TRIP, speed: 257, every: 2 }],
+      plot: { kind: "track" },
+      verdict: (R, set) => {
+        const z = last(R[0].hist).z, Ms = Sh.read(set).Ms;
+        if (Math.abs(z) >= ENTRANCE / 2) return `Missed the entrance: ${off(z)} off`;
+        if (Ms > 2) return `Through, ${off(z)} off, but Mₛ = ${f2(Ms)} is over the limit of 2`;
+        return `Through the entrance: ${off(z)} off, Mₛ = ${f2(Ms)}`;
+      },
+      answer: P(`With integral action on and ${i("K")} from about 0.32 to 0.9, she passes within 100 m, with ${MS} at most 2. Without integral action, at ${i("K")} = 0.5, the steady wind puts her 1.9 km off. Above ${i("K")} = 0.9 the margin is too small.`) +
+        P("At a quarter past three the fog thins, and the wagons roll off for the Berlin train.") },
+  ];
+
+  // ---------- playing a run ----------
+  // a sample of the voyage: {t, r, d, y, gy, del, I, z, x}
+  const sample = v => ({ t: v.t, r: v.r(), d: v.d(), y: v.ship.psi, gy: v.ghost ? v.ghost.psi : null, del: v.ship.del, I: v.ship.I, z: v.ship.z, x: v.ship.x });
+  // a seg begins: a fresh voyage, or the last one going on with its settings changed. dials: the closing step's settings.
+  function begin(seg, prev, dials) {
+    const set = { Ti: 150, reset: "off", ...seg.set, ...(dials || {}) };
+    let v;
+    if (seg.cont && prev) { v = prev.voy; v.retune(set) } else v = Sh.voyage({ ...set, ghost: seg.ghost || null }, seg.sea);
+    const hist = seg.cont && prev ? prev.hist.slice() : [sample(v)];
+    return { seg, set, voy: v, hist, every: seg.every || 1, t0: v.t };
+  }
+  const done = r => r.voy.t - r.t0 >= r.seg.T - 1e-9;
+  const advance = r => { r.voy.step(r.every); r.hist.push(sample(r.voy)) };
+  // the whole run at once: what the tests hold, and what the picture's run reaches
+  function play(step, dials) {
+    const R = [];
+    for (const seg of step.runs) { const r = begin(seg, R.at(-1), dials); while (!done(r)) advance(r); R.push(r) }
+    return { R, verdict: step.verdict(R, { Ti: 150, ...(step.runs.at(-1).set || {}), ...(dials || {}) }) };
+  }
+
+  globalThis.Steps = { STEPS, begin, advance, done, play, sample, TRIP, ENTRANCE, seas: { ALTER, GUST, WIND, SWELL, CHOP, GUSTY, ARC, GALE, CROSSING } };
+})();
+</script>
+<script>
+// Lecture 7's drawings. World: the picture, a 1280 by 720 sea with the ferry from above, her five marks, the autopilot
+// box with its counter, and the verdict. Plot: the board's one plot, on its own canvas. Drawing only; the state comes
+// from explainer.js. The course laid points right; a positive heading turns her bow down (to starboard), as the canvas
+// turns clockwise. Every angle drawn is the model's.
+(() => {
+  const W = 1280, H = 720, SANS = '"Source Sans 3",system-ui,sans-serif', MONO = '"JetBrains Mono",ui-monospace,monospace', SERIF = '"Bitter",Georgia,serif';
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x)), lerp = (a, b, k) => a + (b - a) * k, ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k) };
+  const rad = d => d * Math.PI / 180;
+  const COL = {
+    sea0: "#4f6f7a", sea1: "#7f9ba2", fog: "214,224,226", crest: "rgba(236,243,244,.5)",
+    hull: "#24323a", deck: "#b9a27a", deck2: "#a48c63", rail: "#5b4a33", funnel: "#d8b347", bridge: "#e9e4d6", window: "#f7d98a",
+    pen: "#c0392b", ink: "#17232b", brass: "#b8862b", brass2: "#e2b85c", push: "#2f6fa3", ghost: "rgba(250,252,252,.92)", mute: "#5f6b70",
+    label: "rgba(255,255,255,.92)", ice: "rgba(214,238,250,.9)", iceEdge: "#8fc0da", stone: "#8d8a80", stone2: "#6f6c63",
+  };
+  const rr = (c, x, y, w, h, r, fill, stroke, lw = 1.5) => { c.beginPath(); c.roundRect(x, y, w, h, r); if (fill) { c.fillStyle = fill; c.fill() } if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke() } };
+  const text = (c, s, x, y, font, col, align = "center", base = "middle") => { c.font = font; c.fillStyle = col; c.textAlign = align; c.textBaseline = base; c.fillText(s, x, y) };
+  // a label on the sea: text on a white tag, edged in its mark's colour
+  const tag = (c, s, x, y, col, align = "center", size = 25) => {
+    const f = `700 ${size}px ${SANS}`; c.font = f; const tw = c.measureText(s).width + 16, x0 = align === "left" ? x : align === "right" ? x - tw : x - tw / 2;
+    const xx = clamp(x0, 6, W - tw - 6), yy = clamp(y, 18, H - 18);
+    rr(c, xx, yy - size * .8, tw, size * 1.6, 5, COL.label, col, 1.6); text(c, s, xx + tw / 2, yy + 1, f, col);
+  };
+  const SHIP = { x: 520, y: 280, L: 540, B: 92 };
+  const deg = (x, n = 1) => `${x < -.05 ? "−" : ""}${Math.abs(x).toFixed(n)}°`;
+
+  // ---------- the sea ----------
+  // s: {t (ship time), waves, push (d now), turn (deg the picture is turned by), plain, speed (px of way per ship s)}
+  function sea(c, s) {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, s.plain ? "#dfe7e8" : COL.sea1); g.addColorStop(1, s.plain ? "#cfdadc" : COL.sea0);
+    c.fillStyle = g; c.fillRect(-W, -H, 3 * W, 3 * H);
+    if (s.plain) return;
+    c.save(); c.translate(SHIP.x, SHIP.y); c.rotate(rad(-(s.turn || 0))); c.translate(-SHIP.x, -SHIP.y);
+    // the ship's way: ripples stream past to the left
+    const run = s.t * (s.speed ?? 8.6);
+    c.strokeStyle = "rgba(236,243,244,.18)"; c.lineWidth = 2;
+    for (let i = 0; i < 70; i++) { const x = ((i * 137.7 - run) % (W + 600) + W + 600) % (W + 600) - 300, y = ((i * 89.3) % (H + 400)) - 200; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 14, y - 5, x + 28, y); c.stroke() }
+    // waves: crests across the course, as long and as strong as the sea's waves
+    for (const w of s.waves || []) {
+      const big = w.period > 20, gap = big ? clamp(w.period * 2.4, 120, 320) : 34, amp = clamp(Math.abs(w.A) / 3, .25, 1.2);
+      for (let i = -3; i < W / gap + 6; i++) {
+        const x = ((i * gap - run * (big ? .3 : 1)) % (W + gap * 8) + W + gap * 8) % (W + gap * 8) - gap * 4;
+        c.strokeStyle = COL.crest; c.lineWidth = big ? 3.2 * amp : 1.4 * amp; c.beginPath();
+        for (let y = -300; y < H + 300; y += big ? 20 : 9) { const xx = x + Math.sin(y / (big ? 90 : 17) + i) * (big ? 14 : 5); y === -300 ? c.moveTo(xx, y) : c.lineTo(xx, y) }
+        c.stroke();
+      }
+    }
+    c.restore();
+    // wind: streaks across her, from the side the push comes from, as many and as long as the push is strong
+    const p = s.push || 0, k = clamp(Math.abs(p) / 3, 0, 1.2);
+    if (k > .02) {
+      c.strokeStyle = `rgba(250,253,253,${.2 + .35 * clamp(k, 0, 1)})`; c.lineWidth = 1.6;
+      for (let i = 0; i < Math.round(14 + 50 * k); i++) {
+        const sx = (i * 97.3) % W, sp = 260 + 40 * (i % 5), y0 = ((i * 53.1 + s.now * sp) % (H + 120)) - 60, y = p > 0 ? y0 : H - y0, len = 16 + 36 * k;
+        c.beginPath(); c.moveTo(sx, y); c.lineTo(sx - len * .2, y + Math.sign(p) * len); c.stroke();
+      }
+    }
+  }
+  function fog(c, amount) {
+    if (amount <= 0) return;
+    const f = c.createRadialGradient(SHIP.x, SHIP.y, 160, SHIP.x, SHIP.y, 780);
+    f.addColorStop(0, `rgba(${COL.fog},${.08 * amount})`); f.addColorStop(1, `rgba(${COL.fog},${.75 * amount})`); c.fillStyle = f; c.fillRect(-W, -H, 3 * W, 3 * H);
+  }
+  // Trelleborg's quay, left behind as she sails: k, how far she has gone in px
+  function harbour(c, k) {
+    const x1 = 250 - k; if (x1 < -400) return;
+    c.fillStyle = COL.stone; c.strokeStyle = COL.stone2; c.lineWidth = 3;
+    c.beginPath(); c.rect(-400, 420, x1 + 400, 70); c.fill(); c.stroke(); c.beginPath(); c.rect(-400, 150, x1 + 260, 60); c.fill(); c.stroke();
+    for (let x = x1 - 30; x > -400; x -= 140) for (const y of [420, 210]) {
+      const g = c.createRadialGradient(x, y, 0, x, y, 36); g.addColorStop(0, "rgba(255,236,170,.95)"); g.addColorStop(1, "rgba(255,236,170,0)"); c.fillStyle = g; c.beginPath(); c.arc(x, y, 36, 0, 7); c.fill();
+      c.fillStyle = "#2a2a2a"; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
+    }
+    text(c, "TRELLEBORG", x1 - 150, 455, `700 22px ${SERIF}`, "#f4efe2");
+  }
+  // Sassnitz's pier heads, coming up: ahead (m to the entrance), z (m she is to starboard of the course), sc (scale)
+  function piers(c, o) {
+    const pxm = o.sc * SHIP.L / 110, bow = SHIP.x + o.sc * SHIP.L / 2, x = bow + o.ahead * pxm;
+    if (x > W + 60) return;
+    const yc = SHIP.y - o.z * pxm, half = o.width / 2 * pxm;
+    c.fillStyle = COL.stone; c.strokeStyle = COL.stone2; c.lineWidth = 3;
+    c.beginPath(); c.rect(x, yc - half - 900, 70, 900); c.fill(); c.stroke(); c.beginPath(); c.rect(x, yc + half, 70, 900); c.fill(); c.stroke();
+    for (const [y, col] of [[yc - half - 8, "rgba(255,70,60,.95)"], [yc + half + 8, "rgba(70,230,120,.95)"]]) { const g = c.createRadialGradient(x + 35, y, 0, x + 35, y, 40); g.addColorStop(0, col); g.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = g; c.beginPath(); c.arc(x + 35, y, 40, 0, 7); c.fill() }
+    if (yc + half < 0 || yc - half > H) tag(c, `entrance ${o.z > 0 ? "↑" : "↓"} ${Math.abs(o.z) >= 1000 ? (Math.abs(o.z) / 1000).toFixed(1) + " km" : Math.round(Math.abs(o.z)) + " m"}`, Math.min(x, W - 120), o.z > 0 ? 40 : H - 40, COL.ink);
+    else text(c, "SASSNITZ", x + 90, clamp(yc + half + 60, 30, H - 30), `700 24px ${SERIF}`, "#f4efe2", "left");
+  }
+
+  // ---------- the ferry and her marks ----------
+  function hullPath(c, L, B) {
+    const h = L / 2, b = B / 2; c.beginPath();
+    c.moveTo(-h + 14, -b); c.lineTo(h - 120, -b); c.bezierCurveTo(h - 40, -b, h - 6, -b * .45, h, 0); c.bezierCurveTo(h - 6, b * .45, h - 40, b, h - 120, b);
+    c.lineTo(-h + 14, b); c.quadraticCurveTo(-h, b, -h, b - 14); c.lineTo(-h, -b + 14); c.quadraticCurveTo(-h, -b, -h + 14, -b); c.closePath();
+  }
+  function hull(c, s) {
+    const { L, B } = SHIP;
+    if (s.plain) { hullPath(c, L, B); c.fillStyle = "#f4f6f5"; c.fill(); c.strokeStyle = COL.hull; c.lineWidth = 3; c.stroke(); return }
+    c.save(); c.shadowColor = "rgba(0,0,0,.3)"; c.shadowBlur = 18; c.shadowOffsetY = 8; hullPath(c, L, B); c.fillStyle = COL.hull; c.fill(); c.restore();
+    hullPath(c, L - 14, B - 14); c.fillStyle = COL.deck; c.fill();
+    c.strokeStyle = COL.rail; c.lineWidth = 2;
+    for (const yy of [-22, -12, 12, 22]) { c.beginPath(); c.moveTo(-L / 2 + 10, yy); c.lineTo(L / 2 - 170, yy); c.stroke() }
+    c.strokeStyle = COL.deck2; c.lineWidth = 3; for (let x = -L / 2 + 16; x < L / 2 - 170; x += 12) for (const yy of [-17, 17]) { c.beginPath(); c.moveTo(x, yy - 8); c.lineTo(x, yy + 8); c.stroke() }
+    for (const [k, yy] of [[0, -17], [1, -17], [2, -17], [0, 17], [2, 17]]) rr(c, -L / 2 + 22 + k * 86, yy - 12, 76, 24, 3, k % 2 ? "#5d6b4a" : "#7d3b2a", COL.hull, 1.2);
+    for (const yy of [-30, 30]) { c.beginPath(); c.ellipse(L / 2 - 150, yy, 15, 12, 0, 0, 7); c.fillStyle = COL.funnel; c.fill(); c.strokeStyle = COL.hull; c.lineWidth = 2; c.stroke(); c.beginPath(); c.ellipse(L / 2 - 150, yy, 8, 6, 0, 0, 7); c.fillStyle = "#1b1b1b"; c.fill() }
+    rr(c, L / 2 - 118, -B / 2 + 2, 30, B - 4, 4, COL.bridge, COL.hull, 2);
+    for (let k = -3; k <= 3; k++) { c.fillStyle = COL.window; c.fillRect(L / 2 - 92, k * 10 - 3, 3, 6) }
+    const glow = (x, y, col) => { const g = c.createRadialGradient(x, y, 0, x, y, 26); g.addColorStop(0, col); g.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = g; c.beginPath(); c.arc(x, y, 26, 0, 7); c.fill() };
+    glow(L / 2 - 104, -B / 2 - 2, "rgba(255,70,60,.9)"); glow(L / 2 - 104, B / 2 + 2, "rgba(70,230,120,.9)"); glow(L / 2 - 60, 0, "rgba(255,250,220,.9)");
+  }
+  // o: {psi, r, del, d, ghost (its heading, or null), marks: {r, y, e, rudder, d: alpha 0..1}, sc, plain}. Angles as drawn, the turn taken off.
+  function scene(c, o) {
+    const sc = o.sc || 1, { L, B } = SHIP, a = rad(o.psi), ar = rad(o.r), m = o.marks || {};
+    const pt = (xl, yl, ang) => [SHIP.x + sc * (xl * Math.cos(ang) - yl * Math.sin(ang)), SHIP.y + sc * (xl * Math.sin(ang) + yl * Math.cos(ang))];
+    const far = 1400;
+    const line = (p, ang, col, wd, dash, len = far) => { c.strokeStyle = col; c.lineWidth = wd; c.setLineDash(dash || []); c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len); c.stroke(); c.setLineDash([]) };
+    const alpha = (k, f) => { if (!m[k]) return; c.save(); c.globalAlpha = m[k]; f(); c.restore() };
+    // the ghost: the same ferry with the autopilot off, dashed, with its own heading line
+    if (o.ghost != null) {
+      const ga = rad(o.ghost); c.save(); c.translate(SHIP.x, SHIP.y); c.scale(sc, sc); c.rotate(ga); hullPath(c, L, B); c.fillStyle = "rgba(255,255,255,.12)"; c.fill(); c.setLineDash([12, 8]); c.strokeStyle = COL.ghost; c.lineWidth = 3 / sc; c.stroke(); c.setLineDash([]); c.restore();
+      const gb = pt(L / 2, 0, ga); line(gb, ga, "rgba(250,252,252,.85)", 2.5, [8, 7], 300);
+      const g1 = pt(-L / 2 - 30, -B / 2 - 50, ga), g2 = pt(-L / 2 - 30, B / 2 + 50, ga), gs = Math.abs(o.ghost) < 10 ? g1 : g2; tag(c, "autopilot off", gs[0], gs[1], "#3d474b", "center", 24);
+    }
+    // the rudder, at her stern, turned by its angle
+    c.save(); c.translate(SHIP.x, SHIP.y); c.scale(sc, sc); c.rotate(a);
+    c.save(); c.translate(-L / 2 + 4, 0); c.rotate(rad(-(o.del || 0))); rr(c, -70, -6, 70, 12, 5, COL.brass, COL.hull, 2); c.restore();
+    hull(c, o); c.restore();
+    const bow = pt(L / 2, 0, a);
+    // the gap: a wedge from her front between the heading line and the course line
+    const e = o.r - o.psi;
+    alpha("e", () => {
+      const Rw = 400 * Math.max(sc, .7); c.beginPath(); c.moveTo(bow[0], bow[1]); c.arc(bow[0], bow[1], Rw, Math.min(a, ar), Math.max(a, ar)); c.closePath(); c.fillStyle = "rgba(192,57,43,.28)"; c.fill();
+      c.strokeStyle = COL.pen; c.lineWidth = 3; c.beginPath(); c.arc(bow[0], bow[1], Rw, Math.min(a, ar), Math.max(a, ar)); c.stroke();
+      const side = e >= 0 ? 1 : -1, lx = bow[0] + Math.cos(ar) * (Rw - 40) - Math.sin(ar) * 40 * side, ly = bow[1] + Math.sin(ar) * (Rw - 40) + Math.cos(ar) * 40 * side;
+      tag(c, `gap e = ${deg(e)}`, lx, ly, COL.pen, "center", 28);
+    });
+    alpha("r", () => { line(bow, ar, COL.pen, 3.5, [16, 10]); const s = e >= 0 ? -1 : 1; tag(c, "course r", bow[0] + Math.cos(ar) * 190 - Math.sin(ar) * 30 * s, bow[1] + Math.sin(ar) * 190 + Math.cos(ar) * 40 * s, COL.pen, "center", 24) });
+    alpha("y", () => {
+      const st = pt(-L / 2 - 60, 0, a); c.strokeStyle = COL.ink; c.lineWidth = 3; c.beginPath(); c.moveTo(st[0], st[1]); c.lineTo(bow[0] + Math.cos(a) * far, bow[1] + Math.sin(a) * far); c.stroke();
+      c.fillStyle = COL.ink; c.beginPath(); c.arc(bow[0], bow[1], 9, 0, 7); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
+      const s = e >= 0 ? 1 : -1; tag(c, "heading y", bow[0] + Math.cos(a) * 330 + Math.sin(a) * 30 * s, bow[1] + Math.sin(a) * 330 - Math.cos(a) * 40 * s, COL.ink, "center", 24);
+    });
+    alpha("rudder", () => { const p = pt(-L / 2, 0, a); tag(c, `rudder ${deg(o.del || 0)}`, p[0] - 40, p[1] + 70, "#6b4c0c", "center", 25) });
+    alpha("d", () => {
+      const d = o.d || 0; if (Math.abs(d) < .02) return;
+      const s = d > 0 ? -1 : 1, len = 30 + 32 * Math.min(Math.abs(d), 4), tip = pt(L / 2 - 130, s * (B / 2 + 4), a), nx = -Math.sin(a) * s, ny = Math.cos(a) * s, tail = [tip[0] + nx * len, tip[1] + ny * len];
+      c.strokeStyle = COL.push; c.lineWidth = 9; c.lineCap = "round"; c.beginPath(); c.moveTo(tail[0], tail[1]); c.lineTo(tip[0] + (tail[0] - tip[0]) * .25, tip[1] + (tail[1] - tip[1]) * .25); c.stroke(); c.lineCap = "butt";
+      const ux = (tip[0] - tail[0]) / len, uy = (tip[1] - tail[1]) / len; c.fillStyle = COL.push; c.beginPath(); c.moveTo(tip[0], tip[1]); c.lineTo(tip[0] - ux * 26 - uy * 14, tip[1] - uy * 26 + ux * 14); c.lineTo(tip[0] - ux * 26 + uy * 14, tip[1] - uy * 26 - ux * 14); c.closePath(); c.fill();
+      tag(c, `push d = ${deg(d)}`, tail[0] - ux * 30, tail[1] - uy * 30, COL.push, "center", 25);
+    });
+  }
+
+  // ---------- the autopilot box: the gain knob, and the counter once fitted ----------
+  // o: {K, off (the rudder held by hand), counter: null | {in (0..1, being fitted), I (rudder added), frost (0..1), thaw (0..1: the kettle, the ice going), now}}
+  const BOX = { x: 1004, y: 552, w: 266, h: 160 };
+  function box(c, o) {
+    const k = o.scale || 1; c.save(); c.translate(W - 10, H - 8); c.scale(k, k); c.translate(-(W - 10), -(H - 8)); boxAt(c, o); c.restore();
+  }
+  function boxAt(c, o) {
+    const { x, y, w, h } = BOX;
+    rr(c, x, y, w, h, 12, "#2f3a3f", "#11171a", 2.5); rr(c, x + 6, y + 6, w - 12, h - 12, 9, "#3a474d");
+    text(c, "AUTOPILOT", x + 16, y + 24, `700 18px ${MONO}`, COL.brass2, "left");
+    // the gain knob, turned with K on a log scale from 0.2 to 5
+    const kx = x + 64, ky = y + 82, at = k => rad(-225 + 270 * clamp(Math.log(k / .2) / Math.log(25), 0, 1));
+    for (const k of [.2, .5, 1, 2, 5]) text(c, k, kx + Math.cos(at(k)) * 42, ky + Math.sin(at(k)) * 42, `600 14px ${MONO}`, "#cfd6d8");
+    c.beginPath(); c.arc(kx, ky, 27, 0, 7); const gk = c.createRadialGradient(kx - 8, ky - 8, 2, kx, ky, 27); gk.addColorStop(0, COL.brass2); gk.addColorStop(1, COL.brass); c.fillStyle = gk; c.fill(); c.strokeStyle = "#11171a"; c.lineWidth = 2; c.stroke();
+    c.strokeStyle = "#11171a"; c.lineWidth = 5; c.beginPath(); c.moveTo(kx, ky); c.lineTo(kx + Math.cos(at(o.K)) * 27, ky + Math.sin(at(o.K)) * 23); c.stroke();
+    text(c, `K = ${o.K.toFixed(2)}`, kx, y + h - 18, `700 22px ${MONO}`, "#f3efe2");
+    if (o.off) { rr(c, x + 10, y + 34, w - 20, h - 44, 8, "rgba(20,26,28,.72)"); text(c, "OFF", x + w / 2, y + 78, `800 30px ${SANS}`, "#f3efe2"); text(c, "rudder held by hand", x + w / 2, y + 112, `600 16px ${SANS}`, "#cfd6d8"); return }
+    const n = o.counter; if (!n) return;
+    // the counter slides in from the right as the mate fits it
+    const slide = (1 - ease(n.in ?? 1)) * 240, cx = x + 190 + slide, cy = y + 78, R = 44;
+    c.save(); c.beginPath(); c.rect(x + 128, y - 140, w + 40, h + 280); c.clip();
+    if ((n.in ?? 1) < 1) { c.globalAlpha = .5 + .5 * ease(n.in) }
+    c.beginPath(); c.arc(cx, cy, R + 6, 0, 7); c.fillStyle = COL.brass; c.fill();
+    c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fillStyle = "#f3efe2"; c.fill();
+    const ang = v => rad(-90 + clamp(v, -5, 5) / 5 * 120);
+    for (let v = -5; v <= 5; v++) { const q = ang(v); c.strokeStyle = COL.ink; c.lineWidth = v % 5 ? 1.2 : 2.2; c.beginPath(); c.moveTo(cx + Math.cos(q) * R * .78, cy + Math.sin(q) * R * .78); c.lineTo(cx + Math.cos(q) * R * .94, cy + Math.sin(q) * R * .94); c.stroke() }
+    text(c, "0", cx, cy - R * .6, `500 10px ${MONO}`, COL.mute);
+    const q = ang(n.I || 0); c.strokeStyle = COL.pen; c.lineWidth = 4; c.lineCap = "round"; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(q) * R * .82, cy + Math.sin(q) * R * .82); c.stroke(); c.lineCap = "butt";
+    c.fillStyle = COL.ink; c.beginPath(); c.arc(cx, cy, 5, 0, 7); c.fill();
+    text(c, deg(n.I || 0), cx, cy + R * .45, `700 16px ${MONO}`, COL.ink);
+    text(c, "rudder added", cx, y + h - 18, `700 20px ${SANS}`, "#f3efe2");
+    // frost: ice spreads over the face from the rim, and icicles grow under the box; the kettle's steam takes it away
+    const ice = clamp((n.frost || 0) * (1 - ease(((n.thaw || 0) - .35) / .4)), 0, 1);
+    if (ice > 0) {
+      c.save(); c.globalAlpha = ice;
+      const g = c.createRadialGradient(cx, cy, R * .2, cx, cy, R + 8); g.addColorStop(0, "rgba(214,238,250,.55)"); g.addColorStop(1, "rgba(234,247,255,.97)"); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R + 8, 0, 7); c.fill();
+      c.strokeStyle = "#ffffff"; c.lineWidth = 1.6;
+      for (let k = 0; k < 14; k++) { const a0 = k / 14 * 2 * Math.PI + .3, r0 = R + 6, r1 = R + 6 - (R * .9) * ice * (.6 + .4 * ((k * 7) % 5) / 4); c.beginPath(); c.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0); c.lineTo(cx + Math.cos(a0) * r1, cy + Math.sin(a0) * r1); c.stroke(); const mx = cx + Math.cos(a0) * (r0 + r1) / 2, my = cy + Math.sin(a0) * (r0 + r1) / 2; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx + Math.cos(a0 + 1) * 8, my + Math.sin(a0 + 1) * 8); c.moveTo(mx, my); c.lineTo(mx + Math.cos(a0 - 1) * 8, my + Math.sin(a0 - 1) * 8); c.stroke() }
+      for (let k = 0; k < 7; k++) { const ix = cx - 54 + k * 18, il = (14 + (k * 13) % 22) * ice; c.fillStyle = COL.ice; c.strokeStyle = COL.iceEdge; c.lineWidth = 1; c.beginPath(); c.moveTo(ix - 5, y + h - 4); c.lineTo(ix + 5, y + h - 4); c.lineTo(ix, y + h - 4 + il); c.closePath(); c.fill(); c.stroke() }
+      text(c, "FROZEN", cx, cy - R * .2, `800 15px ${SANS}`, "#245a78");
+      c.restore();
+    }
+    // cracks, then the ice falls away in pieces
+    const th = n.thaw || 0;
+    if (th > .3 && th < .8) { c.strokeStyle = "rgba(36,90,120,.8)"; c.lineWidth = 1.5; for (let k = 0; k < 5; k++) { const a0 = k * 1.3; c.beginPath(); c.moveTo(cx, cy); let px = cx, py = cy; for (let j = 1; j <= 4; j++) { px += Math.cos(a0 + j * .4) * 12; py += Math.sin(a0 + j * .4) * 12; c.lineTo(px, py) } c.stroke() } }
+    if (th > .5 && th < 1) { const f = (th - .5) / .5; for (let k = 0; k < 9; k++) { const px = cx - 50 + k * 12.5, py = cy + 20 + (k % 3) * 10 + 380 * f * f * (.7 + .3 * (k % 2)); c.save(); c.globalAlpha = 1 - f; c.translate(px, py); c.rotate(f * (k - 4)); c.fillStyle = COL.ice; c.strokeStyle = COL.iceEdge; c.fillRect(-7, -5, 14, 10); c.strokeRect(-7, -5, 14, 10); c.restore() } }
+    c.restore();
+    // the kettle, tipped over the counter, with steam
+    if (th > 0 && th < 1) {
+      const kx2 = cx + 30, ky2 = y - 70, tip = -.6 * ease(th / .2); c.save(); c.translate(kx2, ky2); c.rotate(tip);
+      c.beginPath(); c.ellipse(0, 0, 34, 26, 0, 0, 7); const gg = c.createRadialGradient(-10, -10, 2, 0, 0, 34); gg.addColorStop(0, "#d9dfe1"); gg.addColorStop(1, "#7b868a"); c.fillStyle = gg; c.fill(); c.strokeStyle = "#2a3134"; c.lineWidth = 2; c.stroke();
+      c.beginPath(); c.moveTo(-30, -2); c.lineTo(-58, -16); c.lineTo(-56, -8); c.lineTo(-30, 8); c.closePath(); c.fillStyle = "#8c9599"; c.fill(); c.stroke();
+      c.beginPath(); c.arc(0, -26, 16, Math.PI, 2 * Math.PI); c.strokeStyle = "#2a3134"; c.lineWidth = 4; c.stroke(); c.restore();
+      for (let k = 0; k < 10; k++) { const p = (o.now * .9 + k / 10) % 1, sx = kx2 - 50 - p * 30 + Math.sin(k * 3 + o.now * 2) * 8, sy = ky2 + p * 150 - 10; c.fillStyle = `rgba(255,255,255,${.6 * (1 - p) * Math.min(1, th * 5)})`; c.beginPath(); c.arc(sx, sy, 8 + p * 16, 0, 7); c.fill() }
+      text(c, "hot water", kx2 + 50, ky2 - 30, `700 15px ${SANS}`, "#fff", "left");
+    }
+  }
+
+  // ---------- words on the picture ----------
+  // the verdict, or a warning, across the top; long ones take two lines
+  function banner(c, s, col = COL.ink) {
+    let f = 34; c.font = `700 ${f}px ${SANS}`; const words = s.split(" ");
+    let lines = [s]; if (c.measureText(s).width > 1060) { let best = 1; for (let k = 1; k < words.length; k++) { const a = words.slice(0, k).join(" "), b = words.slice(k).join(" "); if (Math.max(c.measureText(a).width, c.measureText(b).width) < Math.max(c.measureText(words.slice(0, best).join(" ")).width, c.measureText(words.slice(best).join(" ")).width)) best = k } lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")] }
+    const tw = Math.max(...lines.map(l => c.measureText(l).width)) + 40, hh = lines.length * 44 + 18;
+    rr(c, W / 2 - tw / 2, 14, tw, hh, 10, "rgba(255,255,255,.95)", col, 3);
+    lines.forEach((l, k) => text(c, l, W / 2, 14 + 9 + 22 + k * 44, `700 ${f}px ${SANS}`, col));
+  }
+  function label(c, s) { tag(c, s, 16, H - 40, COL.ink, "left", 25) }
+  function clock(c, s) { text(c, s, 20, H - 86, `700 23px ${MONO}`, "rgba(255,255,255,.9)", "left") }
+
+  // ================= the board's plots =================
+  // col: {fg, muted, grid, accent, blue, surface}; each draws into a canvas of w by h css px
+  const axisFont = col => `500 12px ${MONO}`;
+  const legend = (c, items, x, y, col) => { let xx = x; c.font = `600 13px ${SANS}`; for (const it of items) { c.strokeStyle = it.col; c.lineWidth = it.w || 2.5; c.setLineDash(it.dash || []); c.beginPath(); c.moveTo(xx, y); c.lineTo(xx + 22, y); c.stroke(); c.setLineDash([]); if (it.dot) { c.fillStyle = it.col; c.beginPath(); c.arc(xx + 11, y, 5, 0, 7); c.fill() } c.fillStyle = col.fg; c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(it.label, xx + 28, y); xx += 40 + c.measureText(it.label).width } };
+  const nice = v => { const a = Math.abs(v); if (a >= 10) return v.toFixed(0); if (a >= 1) return v.toFixed(a % 1 ? 1 : 0); return +v.toPrecision(2) + "" };
+
+  // a time plot. o: {series: [{pts: [[t, v]], col, w, dash, label}], range: [lo, hi], win: [t0, t1], unit}
+  function time(c, w, h, o, col) {
+    const l = 52, r = w - 12, t = 34, b = h - 26, [lo, hi] = o.range, [t0, t1] = o.win;
+    const X = tt => l + (tt - t0) / (t1 - t0) * (r - l), Y = v => b - (clamp(v, lo, hi) - lo) / (hi - lo) * (b - t);
+    c.fillStyle = col.muted; c.font = `600 12px ${SANS}`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillText(o.unit, 4, 12);
+    legend(c, o.series.filter(s => s.label), l, 24, col);
+    const span = hi - lo, stp = [0.01, 0.02, 0.05, .1, .2, .5, 1, 2, 5, 10, 20].find(s => span / s <= 6) || 20;
+    c.font = axisFont(col); c.textAlign = "right"; c.textBaseline = "middle";
+    for (let v = Math.ceil(lo / stp) * stp; v <= hi + 1e-9; v += stp) { c.strokeStyle = Math.abs(v) < 1e-9 ? col.muted : col.grid; c.lineWidth = 1; c.beginPath(); c.moveTo(l, Y(v)); c.lineTo(r, Y(v)); c.stroke(); c.fillStyle = col.muted; c.fillText(nice(v).replace("-", "−"), l - 6, Y(v)) }
+    const dt = t1 - t0, every = [10, 20, 30, 60, 120, 180, 300, 600, 1800, 3600].find(e => dt / e <= 6), mins = every >= 60;
+    c.textAlign = "center"; c.textBaseline = "top";
+    for (let tt = Math.ceil(t0 / every) * every; tt <= t1; tt += every) { c.strokeStyle = col.grid; c.beginPath(); c.moveTo(X(tt), t); c.lineTo(X(tt), b); c.stroke(); c.fillStyle = col.muted; if (X(tt) < r - 18) c.fillText(mins ? `${Math.round(tt / 60)} min` : `${Math.round(tt)} s`, X(tt), b + 5) }
+    c.save(); c.beginPath(); c.rect(l, t - 2, r - l, b - t + 4); c.clip();
+    for (const s of o.series) {
+      if (!s.pts || s.pts.length < 2) continue; const n = s.pts.length, k = Math.max(1, Math.floor(n / 1500));
+      c.beginPath(); for (let j = 0; j < n; j += k) { const [tt, v] = s.pts[j]; j ? c.lineTo(X(tt), Y(v)) : c.moveTo(X(tt), Y(v)) } const [te, ve] = s.pts[n - 1]; c.lineTo(X(te), Y(ve));
+      c.strokeStyle = s.col; c.lineWidth = s.w || 2.5; c.setLineDash(s.dash || []); c.lineJoin = "round"; c.stroke(); c.setLineDash([]);
+    }
+    c.restore();
+  }
+
+  // the gain plot of S. o: {curves: [{f: ω → |S|, label, col}], dots: [{period, ratio}], marks: [period]}
+  const WLO = 2 * Math.PI / 2400, WHI = 2 * Math.PI / 4, SLO = .01, SHI = 5;
+  function gain(c, w, h, o, col) {
+    const l = 52, r = w - 12, t = 34, b = h - 26;
+    const X = om => l + Math.log(om / WLO) / Math.log(WHI / WLO) * (r - l), Y = s => b - Math.log(clamp(s, SLO, SHI) / SLO) / Math.log(SHI / SLO) * (b - t);
+    c.fillStyle = col.muted; c.font = `600 12px ${SANS}`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillText("gain plot of S:  |S(iω)|", 4, 12);
+    legend(c, o.curves.filter(s => s.label).map(s => ({ col: s.col, label: s.label })), l, 24, col);
+    c.fillStyle = "rgba(60,140,110,.10)"; c.fillRect(l, Y(1), r - l, b - Y(1)); c.fillStyle = "rgba(192,57,43,.08)"; c.fillRect(l, t, r - l, Y(1) - t);
+    c.font = `700 12px ${SANS}`; c.textAlign = "left"; c.textBaseline = "middle"; c.fillStyle = col.accent; c.fillText("worse than off", l + 4, Y(1) - 10); c.fillStyle = "#2e7d5f"; c.fillText("calmed", l + 4, Y(1) + 10);
+    c.font = axisFont(col); c.fillStyle = col.muted; for (const s of [.01, .1, 1, 3]) { c.strokeStyle = s === 1 ? col.fg : col.grid; c.lineWidth = 1; c.beginPath(); c.moveTo(l, Y(s)); c.lineTo(r, Y(s)); c.stroke(); c.fillText(s, l - 6, Y(s)) }
+    c.textAlign = "center"; c.textBaseline = "top";
+    for (const [p, lab] of [[1800, "30 min"], [300, "5 min"], [80, "80 s"], [6, "6 s"]]) { const xx = X(2 * Math.PI / p); c.strokeStyle = col.grid; c.beginPath(); c.moveTo(xx, t); c.lineTo(xx, b); c.stroke(); c.fillStyle = col.fg; c.font = `600 12px ${SANS}`; c.fillText(lab, xx, b + 4) }
+    for (const p of o.marks || []) { const xx = X(2 * Math.PI / p); c.strokeStyle = col.blue; c.lineWidth = 2.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(xx, t + 14); c.lineTo(xx, b); c.stroke(); c.setLineDash([]); c.fillStyle = col.blue; c.font = `700 11px ${SANS}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(`${p / 60} min`, xx, t + 6 + (p === 360 ? 10 : 0)) }
+    for (const s of o.curves) { c.beginPath(); for (let k = 0; k <= 240; k++) { const om = WLO * (WHI / WLO) ** (k / 240); k ? c.lineTo(X(om), Y(s.f(om))) : c.moveTo(X(om), Y(s.f(om))) } c.strokeStyle = s.col; c.lineWidth = 2.8; c.stroke() }
+    for (const d of o.dots || []) {
+      const xx = X(2 * Math.PI / d.period), yy = Y(d.ratio); c.beginPath(); c.arc(xx, yy, 7, 0, 7); c.fillStyle = col.fg; c.fill(); c.strokeStyle = col.surface; c.lineWidth = 2; c.stroke();
+      c.font = `700 12px ${MONO}`; c.fillStyle = col.fg; c.textAlign = xx > r - 60 ? "right" : "left"; c.textBaseline = "middle"; c.fillText(d.ratio.toFixed(2), xx + (xx > r - 60 ? -11 : 11), yy - 13);
+    }
+  }
+
+  // the Nyquist curve of G0 and the dashed circle about −1 that just touches it. o: {G0, Ms, wMs, stable}
+  function nyquist(c, w, h, o, col) {
+    const re0 = -2.6, re1 = .8, im0 = -2.1, im1 = .5, l = 8, r = w - 8, t = 30, b = h - 8, sc = Math.min((r - l) / (re1 - re0), (b - t) / (im1 - im0));
+    const X = re => l + (re - re0) * sc, Y = im => t + (im1 - im) * sc;
+    c.fillStyle = col.muted; c.font = `600 12px ${SANS}`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillText("Nyquist curve of G₀", 4, 12);
+    c.save(); c.beginPath(); c.rect(l, t, r - l, b - t); c.clip();
+    c.strokeStyle = col.grid; c.lineWidth = 1; c.beginPath(); c.moveTo(l, Y(0)); c.lineTo(r, Y(0)); c.moveTo(X(0), t); c.lineTo(X(0), b); c.stroke();
+    c.fillStyle = col.muted; c.font = axisFont(col); c.textAlign = "center"; c.textBaseline = "top"; for (const v of [-2, -1, 0]) { c.fillText(v === 0 ? "0" : "−" + Math.abs(v), X(v), Y(0) + 4) } c.textAlign = "left"; c.fillText("Re", r - 22, Y(0) + 4); c.fillText("Im", X(0) + 5, t + 2);
+    c.beginPath(); for (let k = 0; k <= 500; k++) { const om = .003 * (600) ** (k / 500), g = o.G0(om); k ? c.lineTo(X(g[0]), Y(g[1])) : c.moveTo(X(g[0]), Y(g[1])) } c.strokeStyle = col.fg; c.lineWidth = 2.8; c.stroke();
+    const R = 1 / o.Ms; c.beginPath(); c.arc(X(-1), Y(0), R * sc, 0, 7); c.strokeStyle = col.accent; c.lineWidth = 2.2; c.setLineDash([6, 5]); c.stroke(); c.setLineDash([]);
+    const g = o.G0(o.wMs); c.strokeStyle = col.accent; c.lineWidth = 2.5; c.beginPath(); c.moveTo(X(-1), Y(0)); c.lineTo(X(g[0]), Y(g[1])); c.stroke();
+    c.fillStyle = col.accent; c.beginPath(); c.arc(X(-1), Y(0), 6, 0, 7); c.fill();
+    c.restore();
+    c.font = `700 15px ${MONO}`; c.textAlign = "left"; c.textBaseline = "top"; c.fillStyle = col.accent;
+    c.textAlign = "right";
+    if (o.stable) { c.fillText(`radius = ${R.toFixed(2)}`, r - 6, t + 6); c.fillText(o.named ? `Mₛ = 1/radius = ${o.Ms.toFixed(2)}` : `1/radius = ${o.Ms.toFixed(2)}`, r - 6, t + 26) }
+    else c.fillText("passes −1: unstable", r - 6, t + 6);
+  }
+
+  // the crossing as a chart: Trelleborg above, Sassnitz below, the course laid between, and the harbour entrance
+  function map(c, w, h, col) {
+    const sea = "rgba(120,160,175,.22)", land = "rgba(185,162,122,.55)", edge = col.muted;
+    c.fillStyle = sea; c.fillRect(0, 0, w, h);
+    const cx = w * .5, top = h * .2, bot = h * .82;
+    c.fillStyle = land; c.strokeStyle = edge; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(w, 0); c.lineTo(w, h * .1); c.bezierCurveTo(w * .75, h * .2, w * .6, h * .12, cx + 8, h * .17); c.bezierCurveTo(w * .35, h * .2, w * .2, h * .11, 0, h * .16); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(0, h); c.lineTo(0, h * .9); c.bezierCurveTo(w * .2, h * .8, w * .35, h * .9, cx - 6, h * .84); c.bezierCurveTo(w * .62, h * .78, w * .8, h * .74, w, h * .8); c.lineTo(w, h); c.closePath(); c.fill(); c.stroke();
+    c.setLineDash([8, 6]); c.strokeStyle = col.accent; c.lineWidth = 2.5; c.beginPath(); c.moveTo(cx, top); c.lineTo(cx, bot); c.stroke(); c.setLineDash([]);
+    c.fillStyle = col.fg; c.fillRect(cx - 12, bot - 2, 7, 9); c.fillRect(cx + 5, bot - 2, 7, 9);
+    c.font = `700 14px ${SERIF}`; c.textAlign = "left"; c.textBaseline = "middle"; c.fillText("Trelleborg, Sweden", cx + 14, top - 6); c.fillText("Sassnitz, Germany", cx + 14, bot + 14);
+    c.font = `600 13px ${SANS}`; c.fillStyle = col.accent; c.fillText("planned course, 110 km", cx + 10, (top + bot) / 2);
+    c.fillStyle = col.fg; c.textAlign = "right"; c.fillText("harbour entrance, 200 m →", cx - 18, bot + 2);
+    c.fillStyle = col.muted; c.textAlign = "left"; c.font = `italic 13px ${SANS}`; c.fillText("Baltic Sea", 14, h * .5);
+  }
+  // her track: how far she is off the planned course against the way made. o: {pts: [[km, z m]], km, half, events: [[km, label]]}
+  function track(c, w, h, o, col) {
+    const l = 52, r = w - 14, t = 30, b = h - 30, ZR = 300, X = km => l + km / o.km * (r - l), Y = z => (t + b) / 2 - clamp(z, -ZR, ZR) / ZR * (b - t) / 2;   // to starboard is up
+    c.fillStyle = col.muted; c.font = `600 12px ${SANS}`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillText("metres off the planned course (+ to starboard), against km across", 4, 12);
+    c.font = axisFont(col); c.textAlign = "right"; c.textBaseline = "middle";
+    for (const z of [-300, -100, 0, 100, 300]) { c.strokeStyle = z ? col.grid : col.muted; c.lineWidth = 1; c.setLineDash(z ? [] : [6, 5]); c.beginPath(); c.moveTo(l, Y(z)); c.lineTo(r, Y(z)); c.stroke(); c.setLineDash([]); c.fillStyle = col.muted; c.fillText(z > 0 ? `+${z}` : z < 0 ? `−${-z}` : "0", l - 6, Y(z)) }
+    c.textAlign = "center"; c.textBaseline = "top"; for (const km of [0, 20, 40, 60, 80, 100]) c.fillText(`${km}`, X(km), b + 5);
+    for (const [km, lab] of o.events) { c.strokeStyle = col.blue; c.lineWidth = 1.5; c.setLineDash([3, 4]); c.beginPath(); c.moveTo(X(km), t + 14); c.lineTo(X(km), b); c.stroke(); c.setLineDash([]); c.fillStyle = col.blue; c.font = `600 11px ${SANS}`; c.textAlign = "center"; c.fillText(lab, X(km), t) }
+    // the pier heads: the entrance is 2 × half wide, at the end
+    c.fillStyle = col.fg; c.fillRect(r - 6, t + 14, 8, Y(o.half) - t - 14); c.fillRect(r - 6, Y(-o.half), 8, b - Y(-o.half));
+    c.font = `700 11px ${SANS}`; c.textAlign = "right"; c.textBaseline = "bottom"; c.fillText("entrance", r - 10, Y(o.half) - 2);
+    if (o.pts && o.pts.length > 1) {
+      c.save(); c.beginPath(); c.rect(l, t - 2, r - l, b - t + 4); c.clip();
+      c.beginPath(); const n = o.pts.length, k = Math.max(1, Math.floor(n / 1500)); for (let j = 0; j < n; j += k) { const [km, z] = o.pts[j]; j ? c.lineTo(X(km), Y(z)) : c.moveTo(X(km), Y(z)) }
+      c.strokeStyle = col.fg; c.lineWidth = 2.6; c.stroke(); c.restore();
+      const [km, z] = o.pts[n - 1]; c.fillStyle = col.accent; c.beginPath(); c.arc(X(km), Y(z), 6, 0, 7); c.fill();
+      if (Math.abs(z) > ZR) { c.font = `700 13px ${SANS}`; c.textAlign = "right"; c.textBaseline = z > 0 ? "top" : "bottom"; c.fillText(`${(Math.abs(z) / 1000).toFixed(1)} km off ${z > 0 ? "↑" : "↓"}`, X(km) - 8, Y(z) + (z > 0 ? 24 : -24)) }
+    }
+  }
+
+  globalThis.World = { W, H, SHIP, BOX, COL, clamp, lerp, ease, sea, fog, harbour, piers, scene, box, banner, label, clock, tag };
+  globalThis.Plot = { time, gain, nyquist, map, track };
+})();
+</script>
+<script>
+// Lecture 7's explainer: the fog crossing, in three zones. The picture, left, holds
+// the story world and the verdict; the board, right, the step's text, diagram, equation and one plot; the bar under the
+// picture, the one Go button and beside it the step's dial. Go goes set up, run, verdict, answer, next; → and Space
+// press it, ← goes back a step. The steps are steps.js; every trace and verdict is Ship's, run from the step's settings.
+(() => {
+  const $ = id => document.getElementById(id), Wd = World, Sh = Ship, St = Steps, STEPS = St.STEPS, clamp = Wd.clamp, ease = Wd.ease;
+  document.head.insertAdjacentHTML("beforeend", `<style>
+:root{--bg:#e9eeec;--surface:#fbfcfa;--board:#f6f2e7;--fg:#17232b;--muted:#5a666c;--rule:#cdd5d2;--grid:#e1e3dc;--accent:#b0362a;--accent-soft:#f6e3df;--blue:#2f6fa3;--lit:#fff1c2;
+  --display:"Bitter",Georgia,serif;--body:"Source Sans 3",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111618;--surface:#1a2124;--board:#1e2220;--fg:#e6ebec;--muted:#a2adb1;--rule:#2f393d;--grid:#2a3236;--accent:#ff8a7a;--accent-soft:#3b2421;--blue:#7fb3e0;--lit:#3a3320;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111618;--surface:#1a2124;--board:#1e2220;--fg:#e6ebec;--muted:#a2adb1;--rule:#2f393d;--grid:#2a3236;--accent:#ff8a7a;--accent-soft:#3b2421;--blue:#7fb3e0;--lit:#3a3320;color-scheme:dark}
+[hidden]{display:none!important}*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.5 var(--body);padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,input{font:inherit;color:inherit}p{margin:0}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px;max-width:1900px;margin:0 auto}
+.top{display:flex;gap:10px;align-items:stretch}
+.menu{display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.menu button{flex:1 0 auto;padding:5px 7px;border:0;border-top:4px solid var(--rule);background:none;color:var(--muted);font:500 .8rem var(--display);white-space:nowrap;cursor:pointer}
+.menu button.done{border-top-color:var(--accent);color:var(--fg)}.menu button.now{border-top-color:var(--accent);background:var(--accent-soft);color:var(--fg);font-weight:700}
+.set{display:flex;gap:6px;align-items:center}.set button{padding:3px 9px;border:1px solid var(--rule);background:var(--surface);border-radius:4px;font-size:.82rem;cursor:pointer}.set button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.top>*,.main>*{min-width:0}.main{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(360px,1fr);gap:14px;min-height:0}
+.left{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.pic{position:relative;flex:1 1 auto;min-height:0;border-radius:6px;overflow:hidden;border:1px solid var(--rule)}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{flex:none;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:flex-end;min-height:58px;padding:6px 8px;border-radius:6px;background:var(--surface);border:1px solid var(--rule)}
+.dial{white-space:nowrap;display:flex;gap:10px;align-items:center;font:600 .95rem var(--body)}.dial output{font:600 .95rem var(--mono);min-width:3.4em}
+.dial input[type=range]{width:min(200px,16vw);accent-color:var(--accent)}
+.toggle{white-space:nowrap;padding:7px 12px;border:2px solid var(--rule);border-radius:6px;background:var(--surface);cursor:pointer;font-weight:600}.toggle[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.ms{white-space:nowrap;font:600 .92rem var(--mono);color:var(--muted)}.ms.over{color:var(--accent)}
+#go{min-width:10.5em;padding:11px 20px;border:0;border-radius:8px;background:#b0362a;color:#fff;font:700 1.12rem var(--body);cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.18)}
+#go:focus-visible,.menu button:focus-visible,.toggle:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.board{position:relative;min-height:0;overflow-y:auto;background:var(--board);border:1px solid var(--rule);border-radius:6px;padding:14px 18px 22px;display:flex;flex-direction:column;gap:11px}
+.eyebrow{font:500 .76rem var(--mono);letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+.board h2{font:700 1.45rem/1.15 var(--display);margin:0;text-wrap:balance}
+.q{font:600 1.12rem/1.35 var(--display);text-wrap:pretty}
+.do{font-weight:600;border-left:4px solid var(--accent);padding-left:10px}
+.eq{font:italic 1.2rem/1.7 var(--display);text-align:center;background:var(--surface);border-radius:6px;padding:6px 10px;margin:2px 0}.eq i{font-style:italic}
+.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 .15em;font-size:.95em;line-height:1.25}.fr>span:first-child{border-bottom:1.5px solid currentColor;padding:0 .25em}.fr>span:last-child{padding:0 .25em}
+sub{font-size:.7em;line-height:0}
+.plotbox{background:var(--surface);border-radius:6px;padding:6px 6px 2px}.plotbox canvas{width:100%;height:230px;display:block}.shown .plotbox canvas{height:180px}.pre{display:flex;flex-direction:column;gap:11px}.shown .pre{display:none}
+.answer{border-top:2px solid var(--accent);padding-top:10px;display:flex;flex-direction:column;gap:10px;animation:fade .5s ease}
+.answer .eyebrow{color:var(--accent)}.board>*,.answer>*{flex-shrink:0}
+#loud{color:var(--accent);font-weight:700}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.dia{width:100%;max-width:470px;align-self:center;font:13px var(--body);fill:var(--fg)}
+.dia .ln{stroke:var(--fg);stroke-width:1.6;fill:none}.dia .thin{stroke-width:1.1}.dia .bx{stroke:var(--fg);stroke-width:1.6;fill:var(--surface)}.dia .ar{fill:var(--fg)}
+.dia .sig{font:italic 600 16px var(--display)}.dia .nm{font:11.5px var(--body);fill:var(--muted)}.dia .it{font:italic 18px var(--display)}.dia .sm{font:italic 13px var(--display)}.dia .sb{font-size:11px}
+.dia .pen{fill:var(--blue);stroke:var(--blue)}.dia line.pen,.dia path.pen{fill:none}
+.dia .bld{opacity:0;animation:fade .45s ease forwards}
+[data-mark]{padding:3px 6px;border-radius:5px;transition:background .4s,opacity .4s;opacity:.35}[data-mark].lit{opacity:1;background:var(--lit)}
+.key{display:inline-block;width:30px;height:12px;margin-right:8px;vertical-align:middle;background-color:#e8eef0;box-shadow:0 0 0 3px #e8eef0;border-radius:2px}
+.key.r{border-top:3px dashed #c0392b;height:3px}.key.y{border-top:3px solid #17232b;height:3px;position:relative}.key.e{background:linear-gradient(170deg,transparent 45%,rgba(192,57,43,.5) 46%);height:14px}.key.rudder{background:#b8862b;border-radius:4px;height:8px}
+@media (max-width:900px){html,body{height:auto}.app{height:auto}.main{grid-template-columns:minmax(0,1fr)}.pic{flex:none;aspect-ratio:16/9}.board{overflow:visible}.dial input[type=range]{width:40vw}#go{min-width:9em}}
+@media (prefers-reduced-motion:reduce){.answer,.dia .bld{animation:none;opacity:1}}
+</style>`);
+  document.body.insertAdjacentHTML("afterbegin", `<div class="app"><div class="top"><nav class="menu" id="menu" aria-label="Steps"></nav><div class="set"><button id="plain" type="button" aria-pressed="false" title="Pictures without sea, fog or deck">Plain</button><button id="full" type="button" title="Full screen (F)">Full screen</button></div></div>
+<div class="main"><div class="left"><div class="pic"><canvas id="cv" role="img" aria-label="The ferry from above at sea, with her marks and the autopilot box"></canvas></div>
+<div class="bar" id="bar"><span id="dials" style="display:contents"></span><button id="go" type="button">Next</button></div></div>
+<section class="board" id="board" aria-live="polite"></section></div></div>`);
+
+  // ---------- the state ----------
+  let now = 0, phase = "setup", revealed = false, verdict = null, R = [], cur = null, segIdx = 0, due = 0, gapUntil = 0, thawStart = 0, thawDone = false, entered = 0, plain = false, autoId = 0, toggled = -9;
+  let dials = {}, knobK = .5, preview = null;
+  const S = () => STEPS[now], tnow = () => performance.now() / 1000;
+  const segOf = () => cur ? cur.seg : null;
+  const setNow = () => ({ Ti: 150, ...(S().runs ? (S().runs.at(-1).set || {}) : {}), ...dials });
+
+  // ---------- the board ----------
+  function board() {
+    const s = S(), n = STEPS.length;
+    $("board").innerHTML = `<div class="eyebrow">${s.part} · step ${now + 1} of ${n}</div><h2>${s.title}</h2>${s.q ? `<p class="q">${s.q}</p>` : ""}<div class="pre">${s.text}</div>
+      ${s.plot || s.plotAnswer ? `<div class="plotbox" id="plotbox"${s.plot ? "" : " hidden"}><canvas id="plot" aria-label="The step's plot"></canvas></div>` : ""}
+      ${s.answer ? `<div class="answer" id="answer" hidden><div class="eyebrow">Answer</div>${s.answer}</div>` : ""}`;
+    $("board").scrollTop = 0; $("board").classList.remove("shown");
+  }
+  function menu() {
+    $("menu").innerHTML = STEPS.map((s, k) => `<button type="button" class="${k === now ? "now" : k < now ? "done" : ""}" aria-current="${k === now ? "step" : "false"}" data-i="${k}">${k + 1} ${s.short}</button>`).join("");
+    $("menu").querySelector(".now").scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  // the bar: the step's dial, beside Go
+  function bar() {
+    const host = $("dials"); host.innerHTML = ""; const d = S().dials || {};
+    if (d.K) {
+      const { lo, hi, snap } = d.K, toV = q => Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * q / 100), toQ = x => (Math.log(x) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) * 100;
+      host.insertAdjacentHTML("beforeend", `<label class="dial">Gain <i>K</i> <input id="kd" type="range" min="0" max="100" step="1" aria-label="Gain K"><output id="ko"></output></label>`);
+      const inp = $("kd"); inp.value = toQ(dials.K); $("ko").textContent = dials.K.toFixed(2);
+      inp.oninput = () => { let x = toV(+inp.value); for (const k of snap) if (Math.abs(Math.log(x / k)) < .016) x = k; dials.K = +x.toFixed(3); $("ko").textContent = dials.K.toFixed(2); changed() };
+    }
+    if (d.reset) {
+      host.insertAdjacentHTML("beforeend", `<button class="toggle" id="rd" type="button" aria-pressed="${dials.reset === "on"}">Integral action: ${dials.reset}</button>`);
+      $("rd").onclick = () => { dials.reset = dials.reset === "on" ? "off" : "on"; toggled = tnow(); $("rd").textContent = `Integral action: ${dials.reset}`; $("rd").setAttribute("aria-pressed", dials.reset === "on"); $("rd").blur(); changed() };
+    }
+    if (d.K && S().runs) host.insertAdjacentHTML("beforeend", `<span class="ms" id="ms"></span>`);
+    msShow();
+  }
+  function msShow() {
+    const el = $("ms"); if (el) { const Ms = Sh.read(setNow()).Ms; el.textContent = `Mₛ = ${Ms.toFixed(2)}`; el.classList.toggle("over", Ms > 2) }
+  }
+  // a dial turned: after a run, run again at the new setting
+  function changed() {
+    msShow();
+    if (S().runs && phase !== "setup") startRun(); else setPreview();
+    label();
+  }
+
+  // ---------- Go ----------
+  function goWhat() {
+    const s = S();
+    if (phase === "run" || phase === "gap" || phase === "thaw") return ["skip", "Skip to the end"];
+    if (s.runs && phase !== "done") return ["run", "Run"];
+    if (s.answer && !revealed) return ["show", "Show the answer"];
+    return now < STEPS.length - 1 ? ["next", "Next"] : ["start", "Back to the start"];
+  }
+  function label() { const [, t] = goWhat(); if ($("go").textContent !== t) { $("go").textContent = t; labelled = tnow() } }
+  let labelled = 0;
+  function go() {
+    if (tnow() - labelled < .3) return;   // a press as the label changes would skip what it just offered
+    const [what] = goWhat();
+    if (what === "skip") skip(); else if (what === "run") startRun(); else if (what === "show") reveal(); else if (what === "next") enter(now + 1); else enter(0);
+    label();
+  }
+  function reveal() {
+    revealed = true; const a = $("answer"); if (!a) return; a.hidden = false; $("board").classList.add("shown"); $("board").scrollTop = 0;
+    if (S().plotAnswer) $("plotbox").hidden = S().plotAnswer === "none";
+  }
+
+  // ---------- runs ----------
+  function setPreview() {
+    const s = S(); preview = null; if (!s.runs) return;
+    const first = s.runs[0]; preview = St.begin(first, null, s.dials ? dials : null);
+    if (first.quiet) while (!St.done(preview)) St.advance(preview);
+  }
+  function startRun() {
+    autoId++; R = []; segIdx = 0; verdict = null; thawDone = false; nextSeg();
+    // the plot into view inside the board, never by scrolling the page away from the picture
+    const pb = $("plotbox"), b = $("board"); if (pb && !pb.hidden && !revealed && getComputedStyle(b).overflowY === "auto") { const top = pb.offsetTop + pb.offsetHeight - b.clientHeight + 12; if (top > b.scrollTop) b.scrollTo({ top, behavior: "smooth" }) }
+  }
+  function nextSeg() {
+    const s = S(), runs = s.runs;
+    while (segIdx < runs.length && runs[segIdx].quiet) { const r = St.begin(runs[segIdx], R.at(-1), s.dials ? dials : null); while (!St.done(r)) St.advance(r); R.push(r); segIdx++ }
+    if (segIdx >= runs.length) return finish();
+    cur = St.begin(runs[segIdx], R.at(-1), s.dials ? dials : null); due = 0;
+    if (cur.seg.thaw && !thawDone) { phase = "thaw"; thawStart = tnow() } else phase = "run";
+    label();
+  }
+  function endSeg() { R.push(cur); segIdx++; if (segIdx < S().runs.length) { phase = "gap"; gapUntil = tnow() + 1.1 } else finish() }
+  function finish() { phase = "done"; cur = R.at(-1); verdict = S().verdict(R, setNow()); label() }
+  function skip() {
+    thawDone = true;
+    if (phase === "gap") { phase = "run"; nextSeg() }
+    while (phase === "run" || phase === "thaw") { phase = "run"; while (!St.done(cur)) St.advance(cur); endSeg(); if (phase === "gap") nextSeg() }
+  }
+  function tick(dt) {
+    if (phase === "thaw") { if (tnow() - thawStart > 3.2) { thawDone = true; phase = "run" } return }
+    if (phase === "gap") { if (tnow() >= gapUntil) nextSeg(); return }
+    if (phase !== "run") return;
+    due += dt * cur.seg.speed;
+    let n = 0; while (due >= cur.every && n < 600 && !St.done(cur)) { St.advance(cur); due -= cur.every; n++ }
+    if (St.done(cur)) endSeg();
+  }
+
+  // ---------- stepping ----------
+  function enter(k) {
+    now = clamp(k, 0, STEPS.length - 1); const s = S();
+    phase = "setup"; revealed = false; verdict = null; R = []; cur = null; segIdx = 0; thawDone = false; entered = tnow(); autoId++;
+    dials = {}; for (const [name, d] of Object.entries(s.dials || {})) dials[name] = d.v;
+    setPreview();
+    board(); menu(); bar(); label();
+    if (s.auto) { const id = autoId; setTimeout(() => { if (id === autoId && phase === "setup") { startRun(); label() } }, 1500) }
+    try { history.replaceState(null, "", "#step-" + (now + 1)) } catch (e) { /* a frame may refuse it */ }
+  }
+
+  // ---------- drawing ----------
+  const css = () => { const g = getComputedStyle(document.documentElement), v = k => g.getPropertyValue("--" + k).trim(); return { fg: v("fg"), muted: v("muted"), grid: v("grid"), accent: v("accent"), blue: v("blue"), surface: v("surface") } };
+  let last = null, flow = 0;
+  function frame() {
+    const tn = tnow(), dt = Math.min(.1, last == null ? 0 : tn - last); last = tn; flow += dt;
+    tick(dt);
+    const cv = $("cv"), rc = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    if (rc.width > 0) {
+      if (cv.width !== Math.round(rc.width * dpr) || cv.height !== Math.round(rc.height * dpr)) { cv.width = Math.round(rc.width * dpr); cv.height = Math.round(rc.height * dpr) }
+      const c = cv.getContext("2d"), sc = Math.min(cv.width / Wd.W, cv.height / Wd.H);
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+      c.setTransform(sc, 0, 0, sc, (cv.width - Wd.W * sc) / 2, (cv.height - Wd.H * sc) / 2);
+      picture(c, tn);
+    }
+    const pc = $("plot"); if (pc && !$("plotbox").hidden) { const r2 = pc.getBoundingClientRect(); if (r2.width > 0) { if (pc.width !== Math.round(r2.width * dpr) || pc.height !== Math.round(r2.height * dpr)) { pc.width = Math.round(r2.width * dpr); pc.height = Math.round(r2.height * dpr) } const c2 = pc.getContext("2d"); c2.setTransform(dpr, 0, 0, dpr, 0, 0); c2.clearRect(0, 0, r2.width, r2.height); plot(c2, r2.width, r2.height) } }
+    requestAnimationFrame(frame);
+  }
+  const ALL = ["r", "y", "e", "rudder"];
+  function picture(c, tn) {
+    const s = S(), view = s.view || {}, r = cur || preview, v = r && r.voy, since = tn - entered;
+    const sh = v ? v.ship : { psi: 0, del: 0, I: 0 }, pose = view.pose;
+    const psi = pose ? pose.y : sh.psi, rr = pose ? pose.r : v ? v.r() : 0, del = pose ? pose.del : sh.del, d = v ? v.d() : 0, turn = view.turn ? rr : 0;
+    const sea = v ? v.sea : {}, crossing = !!view.crossing, scale = crossing ? .3 : 1;
+    Wd.sea(c, { t: flow * 10, now: tn, waves: sea.waves, push: d, turn, plain });
+    if (view.harbour) Wd.harbour(c, since * 42);
+    if (crossing && v) Wd.piers(c, { ahead: Sh.V * (St.TRIP - v.t), z: sh.z, sc: scale, width: St.ENTRANCE });
+    // the marks: each fully drawn, except while the marks step reveals them one by one
+    const names = view.marks || [...ALL, ...(s.runs && s.runs.some(g => g.sea && (g.sea.gusts || g.sea.waves || g.sea.gale)) ? ["d"] : [])], marks = {};
+    names.forEach((m, k) => { marks[m] = view.reveal ? ease((since - .8 - k * 1.3) / .6) : 1 });
+    if (view.reveal) document.querySelectorAll("[data-mark]").forEach(p => p.classList.toggle("lit", (marks[p.dataset.mark] || 0) > .1));
+    const fogA = plain ? 0 : view.harbour ? .45 + .55 * ease(since / 6) : crossing && v ? 1 - .75 * ease((v.t - (St.TRIP - 900)) / 900) : 1;
+    Wd.fog(c, fogA);
+    // the box, under the marks: the knob turns to each run's K; the counter as this step has it
+    const wantK = r ? (r.set.K ?? .5) : (dials.K ?? .5); knobK += (wantK - knobK) * Math.min(1, .12);
+    let counter = null; const I = sh.I || 0;
+    if (view.counter === "fit") counter = { in: ease((since - .6) / 1.6), I };
+    if (view.counter === "freeze") counter = { in: 1, I, frost: ease((since - .6) / 2.4) };
+    if (view.counter === "frozen") { const th = phase === "thaw" ? clamp((tn - thawStart) / 3.2, 0, .999) : thawDone ? 1 : 0; counter = { in: 1, I, frost: 1, thaw: th } }
+    if (view.counter === "on" && dials.reset === "on") counter = { in: ease(tn - toggled), I };
+    if (view.box !== false) Wd.box(c, { K: knobK, counter, now: tn, off: !!(r && r.set.hold != null), scale: view.counter ? 1.4 : 1 });
+    Wd.scene(c, { psi: psi - turn, r: rr - turn, del, d, ghost: v && v.ghost ? v.ghost.psi - turn : null, marks, sc: scale, plain });
+    // words: the run's name while it plays, the clock, the verdict
+    if (r && phase !== "setup") Wd.clock(c, crossing ? night(v.t) : `ship time ${Math.floor(v.t / 60)}:${String(Math.floor(v.t % 60)).padStart(2, "0")}   ×${cur.seg.speed || 1}`);
+    if ((phase === "run" || phase === "gap") && s.runs.length > 1) { const seg = phase === "gap" ? s.runs[segIdx] : cur.seg; if (seg && seg.label) Wd.label(c, seg.label) }
+    if (phase === "thaw") Wd.label(c, "The first mate pours hot water over the counter");
+    if (phase === "done" && verdict) Wd.banner(c, verdict, Wd.COL.ink);
+  }
+  const night = t => { const m = Math.floor((23 * 3600 + t) / 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")} at night` };
+
+  // the board's one plot, from the runs so far
+  function plot(c, w, h) {
+    const s = S(), spec = revealed && s.plotAnswer ? s.plotAnswer : s.plot, col = css(); if (!spec) return;
+    let runs = [...R, ...(cur && !R.includes(cur) && phase !== "setup" ? [cur] : [])];
+    if (phase === "setup" && preview && preview.hist.length > 1) runs = [preview];
+    runs = runs.filter((r, j) => !(runs[j + 1] && runs[j + 1].seg.cont));   // a run that goes on holds the one before it
+    if (spec.kind === "map") return Plot.map(c, w, h, col);
+    if (spec.kind === "nyquist") { const set = setNow(), rd = Sh.read(set); return Plot.nyquist(c, w, h, { G0: om => Sh.G0(set, om), Ms: rd.Ms, wMs: rd.wMs, stable: Sh.stable(set), named: revealed }, col) }
+    if (spec.kind === "gain") {
+      const cols = [col.blue, col.accent], curves = spec.curves.map((q, k) => ({ f: om => Sh.sAbs({ Ti: 150, ...q }, om), col: spec.curves.length > 1 ? cols[k] : col.accent, label: spec.curves.length > 1 ? `K = ${q.K}` : null }));
+      return Plot.gain(c, w, h, { curves, dots: spec.dots && R.length === s.runs.length ? s.ratios(R) : [], marks: spec.marks }, col);
+    }
+    if (spec.kind === "track") {
+      const r = runs[0], pts = r ? r.hist.map(p => [p.x / 1000, p.z]) : [];
+      return Plot.track(c, w, h, { pts, km: St.TRIP * Sh.V / 1000, half: St.ENTRANCE / 2, events: [[1800 * Sh.V / 1000, "gust"], [7200 * Sh.V / 1000, "sandbank"], [(St.TRIP - 3600) * Sh.V / 1000, "strong wind"]] }, col);
+    }
+    // a time plot: each line the step names, for each run; earlier runs of a comparison in blue, the last in red
+    const segs = spec.perSeg ? (runs.length ? [runs.at(-1)] : []) : runs, shown = spec.perSeg ? (runs.at(-1) || { seg: s.runs[0] }).seg : null;
+    const range = spec.perSeg ? [-shown.range, shown.range] : spec.range, T = spec.win || (spec.perSeg ? shown.T : s.runs[0].T);
+    const val = { y: p => p.y, gy: p => p.gy, r: p => p.r, d: p => p.d, e: p => p.r - p.y };
+    const series = [], many = !spec.perSeg && s.runs.filter(g => !g.quiet && !g.cont).length > 1;
+    for (const k of spec.lines) {
+      if (k === "r") { const r0 = segs[0]; series.push({ pts: r0 ? r0.hist.map(p => [p.t, p.r]) : [], col: col.accent, dash: [8, 6], w: 2, label: "course r" }); continue }
+      if (many) s.runs.forEach((g, j) => { const rj = segs[j]; series.push({ pts: rj ? rj.hist.map(p => [p.t, val[k](p)]) : [], col: j < s.runs.length - 1 ? col.blue : col.accent, w: 2.8, label: `${k === "e" ? "gap e" : "heading y"}, K = ${g.set.K}` }) });
+      else {
+        const pts = []; for (const r of segs) for (const p of r.hist) pts.push([p.t, val[k](p)]);
+        const look = { y: [col.fg, [], 3, "autopilot on, y"], gy: [col.muted, [3, 4], 2.4, "autopilot off"], d: [col.fg, [], 3, "push d"], e: [col.fg, [], 3, "gap e"] }[k];
+        series.push({ pts, col: look[0], dash: look[1], w: look[2], label: spec.lines.length > 1 || k === "d" ? look[3] : null });
+      }
+    }
+    if (spec.waves) { const tEnd = segs.length ? segs[0].hist.at(-1).t : 0; spec.waves.forEach((q, j) => { const pts = []; for (let t = 0; t <= tEnd; t += 3) pts.push([t, q.A * Math.sin(2 * Math.PI * t / q.period + (q.ph || 0))]); series.unshift({ pts, col: col.muted, w: 1.6, label: j === 0 ? "its three waves" : null }) }) }
+    Plot.time(c, w, h, { series, range, win: [0, T], unit: spec.perSeg ? `${spec.unit}, ${shown.label.split(": ")[1]}: scale ±${shown.range}°` : spec.unit }, col);
+  }
+
+  // ---------- keys and clicks ----------
+  $("go").onclick = () => { go(); $("go").blur() };
+  $("menu").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (b) { enter(+b.dataset.i); b.blur() } });
+  $("plain").onclick = () => { plain = !plain; $("plain").setAttribute("aria-pressed", plain); $("plain").blur() };
+  const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}) };
+  $("full").onclick = () => { full(); $("full").blur() };
+  addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.("input,select")) return;
+    if (e.key === " " || e.key === "ArrowRight") { e.preventDefault(); go() }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); if (now > 0) enter(now - 1) }
+    else if (e.key === "f" || e.key === "F") full();
+  }, true);
+  addEventListener("error", e => { const b = $("board"); if (b) b.insertAdjacentHTML("afterbegin", `<p class="eyebrow" style="color:var(--accent)">Error: ${e.message}</p>`) });
+
+  const fromHash = () => { const m = /^#step-(\d+)$/.exec(location.hash); return m ? +m[1] - 1 : 0 };
+  addEventListener("hashchange", () => { if (fromHash() !== now) enter(fromHash()) });
+  enter(fromHash()); requestAnimationFrame(frame);
+  globalThis.Explainer = { enter, go, state: () => ({ now, phase, revealed, verdict, go: goWhat()[1] }) };
+})();
+</script>

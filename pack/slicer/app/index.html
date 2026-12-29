@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Slicing the 3-cube — cut-and-project tilings</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #0e1116; color: #e8edf2;
+        font-family: "Inter", system-ui, -apple-system, sans-serif; }
+      #app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+      #panel { padding: 20px; overflow-y: auto; border-right: 1px solid #1c222c;
+        background: #11161d; }
+      #panel h1 { font-size: 19px; margin: 0 0 4px; }
+      #panel .sub { font-size: 12.5px; color: #93a1b3; margin: 0 0 20px; line-height: 1.5; }
+      #panel label { display: flex; justify-content: space-between; align-items: baseline;
+        font-size: 12.5px; color: #c6d0db; margin: 16px 0 6px; }
+      #panel .val { color: #ffd166; font-variant-numeric: tabular-nums; font-size: 12px; }
+      #panel input[type="range"] { width: 100%; accent-color: #4ecdc4; }
+      #panel .row { display: flex; gap: 8px; margin-top: 12px; }
+      #panel button { flex: 1; padding: 8px 6px; font-size: 12px; cursor: pointer;
+        background: #1c222c; color: #c6d0db; border: 1px solid #2a323e; border-radius: 6px; }
+      #panel button.on { background: #244; color: #4ecdc4; border-color: #356; }
+      #panel button:hover { border-color: #4ecdc4; }
+      .metrics { margin-top: 22px; padding-top: 16px; border-top: 1px solid #1c222c;
+        font-size: 12.5px; }
+      .m-row { display: flex; justify-content: space-between; padding: 3px 0; color: #93a1b3; }
+      .m-row b { color: #e8edf2; font-variant-numeric: tabular-nums; }
+      .hint { font-size: 11px; color: #5d6b7d; margin-top: 18px; }
+      #stage { position: relative; }
+      #view { position: absolute; inset: 0; }
+      #strip { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #overlay { position: absolute; right: 16px; bottom: 16px; width: 240px; height: 240px;
+        border: 1px solid #2a323e; border-radius: 8px; background: #0e1116; }
+      @media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; } #panel { order: 1; max-height: 45dvh; border-right: 0; border-top: 1px solid #1c222c; } #overlay { width: 110px; height: 110px; right: 8px; bottom: 8px; } }
+      .badge { position: absolute; left: 16px; top: 16px; font-size: 11px; color: #5d6b7d;
+        background: #11161dcc; padding: 6px 10px; border-radius: 6px; }
+    </style>
+    <script type="module" crossorigin src="../assets/explorer-CG8MPy19.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/projection-uIlx2WXD.js">
+    <link rel="modulepreload" crossorigin href="../assets/rhombi-CmkB9KYs.js">
+    <link rel="modulepreload" crossorigin href="../assets/OrbitControls-CXK6KntG.js">
+  </head>
+  <body>
+    <div id="app">
+      <aside id="panel"></aside>
+      <main id="stage">
+        <canvas id="strip"></canvas>
+        <div id="view"></div>
+        <div class="badge" id="badge">Z² → 1D · the Fibonacci strip</div>
+        <canvas id="overlay"></canvas>
+      </main>
+    </div>
+  </body>
+</html>

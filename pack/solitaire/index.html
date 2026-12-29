@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1b1033" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Penrose Solitaire</title>
+    <script type="module" crossorigin src="./assets/index-DArUmKqP.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-7SfwOuRq.css">
+  </head>
+  <body>
+    <svg id="bg" aria-hidden="true"></svg>
+
+    <div id="app">
+      <header class="topbar">
+        <div class="title-row">
+          <h1 class="title">Penrose Solitaire</h1>
+          <button id="help-btn" class="icon-btn" type="button" aria-label="How to play">
+            ?
+          </button>
+        </div>
+        <div class="stats">
+          <span class="stat" id="pegs-stat" title="Pegs remaining">
+            <span class="stat-value" id="pegs-value">—</span>
+            <span class="stat-label">pegs</span>
+          </span>
+          <span class="stat" id="moves-stat" title="Moves made">
+            <span class="stat-value" id="moves-value">0</span>
+            <span class="stat-label">moves</span>
+          </span>
+          <span class="stat" id="best-stat" title="Best result (fewest pegs left)">
+            <span class="stat-value" id="best-value">—</span>
+            <span class="stat-label">best</span>
+          </span>
+        </div>
+      </header>
+
+      <div class="board-tabs" id="board-tabs" role="group" aria-label="Board size">
+        <button class="tab" type="button" data-board="small">Small</button>
+        <button class="tab" type="button" data-board="medium">Medium</button>
+        <button class="tab" type="button" data-board="large">Large</button>
+      </div>
+
+      <p class="aim" id="aim">
+        Jump a peg over a neighbour into an empty rhomb to capture it. Finish
+        with a single peg on the ◆ target.
+      </p>
+
+      <main class="board-wrap">
+        <svg id="board" xmlns="http://www.w3.org/2000/svg" aria-label="Penrose solitaire board"></svg>
+        <div id="warn" class="warn" hidden></div>
+        <div id="banner" class="banner" hidden></div>
+      </main>
+
+      <footer class="controls">
+        <button id="undo-btn" class="btn" type="button" disabled>
+          <span class="btn-icon">↶</span> Undo
+        </button>
+        <button id="hint-btn" class="btn" type="button" title="Show a move that keeps the puzzle solvable">
+          <span class="btn-icon">💡</span> Hint
+        </button>
+        <button id="reset-btn" class="btn" type="button">
+          <span class="btn-icon">⟳</span> Reset
+        </button>
+      </footer>
+    </div>
+
+    <div id="help" class="overlay" hidden>
+      <div class="card">
+        <h2>How to play</h2>
+        <ul>
+          <li><b>Goal:</b> clear the board down to one peg, resting on the ◆ target rhomb.</li>
+          <li><b>Move:</b> tap a peg with a glowing ring, then tap a highlighted empty rhomb to jump into it. The peg you jump over is removed.</li>
+          <li><b>Glowing pegs</b> are the ones that can move right now.</li>
+          <li><b>💡 Hint</b> flashes one move that still leads to a win. <b>↶ Undo</b> steps back; <b>⟳ Reset</b> starts over.</li>
+        </ul>
+        <button id="help-close" class="btn btn--primary" type="button">Got it</button>
+      </div>
+    </div>
+
+  </body>
+</html>

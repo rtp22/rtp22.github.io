@@ -1,0 +1,1408 @@
+<!doctype html>
+<html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>Two Worlds of Arrows</title>
+<link rel="stylesheet" href="font/lessons.css">
+<style>
+/* Layout: a bar of beats and buttons on top; the wide picture (time world | barrier | frequency world) at full
+   height; beside it the beat's words, its block diagram, the picture a step needs, and its dials. One dark look by
+   choice, for the projector. */
+:root {
+  --night: #0c1322;
+  --panel: #151d30;
+  --panel2: #1c2744;
+  --frame: #3d4d78;
+  --ink: #ece6d6;
+  --dim: #9aa3b8;
+  --axis: #b9c3da;
+  --gold: #f2b544;
+  --teal: #4fd1c5;
+  --line: #2c3650;
+  --display: "Cormorant Garamond", Georgia, serif;
+  --body: "Public Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--night); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.42; }
+.top { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); }
+.menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.menu button { width: 30px; height: 30px; padding: 0; border-radius: 50%; font-family: var(--mono); font-size: 0.8rem; color: var(--dim); }
+.menu button.seen { color: var(--ink); }
+.menu button.on { background: var(--gold); color: var(--night); border-color: var(--gold); font-weight: 600; }
+.menu .now { margin-left: 8px; font-family: var(--display); font-size: 1.15rem; color: var(--ink); white-space: nowrap; }
+.app { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 18px; box-sizing: border-box; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
+@media (max-width: 900px) { .app { grid-template-columns: minmax(0, 1fr); } }
+.pic { min-width: 0; display: grid; align-content: start; gap: 8px; }
+#cave { width: 100%; height: clamp(380px, calc(100vh - 78px), 780px); display: block; border-radius: 8px; touch-action: none; }
+#bdbox { display: flex; justify-content: center; min-width: 0; padding: 2px 0; }
+#frbox { display: grid; gap: 3px; min-width: 0; }
+#fr { width: 100%; height: 210px; display: block; }
+.cap { font-size: 0.78rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.count { font-family: var(--mono); font-size: 0.75rem; color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; display: flex; gap: 12px; align-items: center; }
+.stepdots { display: flex; gap: 5px; }
+.stepdots button { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: var(--line); border: none; }
+.stepdots button.on { background: var(--gold); }
+h1 { font-family: var(--display); font-weight: 600; font-size: 1.7rem; line-height: 1.1; margin: 0; text-wrap: balance; }
+.text { display: grid; gap: 8px; }
+.text p { margin: 0; max-width: 62ch; }
+.text b { color: var(--gold); font-weight: 600; }
+.look { border-left: 3px solid var(--gold); padding-left: 12px; }
+.ans { border-left: 3px solid var(--teal); padding-left: 12px; }
+.aside { font-size: 0.86rem; color: var(--dim); border-left: 2px solid var(--line); padding-left: 10px; }
+.ctrls { display: grid; gap: 7px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
+.ctrls:empty { display: none; }
+.ctrls label { display: grid; gap: 2px; font-size: 0.86rem; color: var(--dim); }
+.ctrls label:has(input[type=range]) { grid-template-columns: 10.5em 6em minmax(0, 1fr); align-items: center; gap: 6px; }   /* a slider on one line */
+.ctrls output { font-family: var(--mono); color: var(--ink); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.blk { display: grid; gap: 3px; border-top: 1px solid var(--line); padding-top: 5px; }
+.blk .bh button { padding: 0 8px; font-size: 0.8rem; }
+.blk .bh { display: flex; justify-content: space-between; align-items: center; font-size: 0.86rem; color: var(--dim); }
+input[type=range] { width: 100%; accent-color: var(--gold); }
+select, button { font: inherit; font-size: 0.9rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 5px 11px; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.35; cursor: default; }
+button.primary { background: var(--gold); color: var(--night); border-color: var(--gold); font-weight: 600; }
+button.act { border-color: var(--gold); color: var(--gold); }
+button.seg { border-radius: 0; }
+button.seg.on { background: var(--gold); color: var(--night); border-color: var(--gold); }
+.segs { display: flex; }
+.segs button:first-child { border-radius: 4px 0 0 4px; }
+.segs button:last-child { border-radius: 0 4px 4px 0; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.keys { font-size: 0.75rem; color: var(--dim); margin-left: auto; }
+@media (max-width: 1240px) { .keys { display: none; } }
+.reveal { font-size: 0.8rem; padding: 1px 8px; margin-left: 6px; }
+.readout { font-family: var(--mono); font-size: 0.82rem; color: var(--ink); display: grid; gap: 2px; }
+#fly { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
+/* the block diagram: the input's wire gold, the output's teal, a fraction set as a fraction */
+.bd { display: flex; align-items: center; flex-wrap: nowrap; gap: 0; font-family: var(--mono); font-size: 15px; width: max-content; }
+.bd .sig { white-space: nowrap; padding: 0 4px; position: relative; }
+.bd .sig.in { color: var(--gold); }
+.bd .sig.out { color: var(--teal); }
+.bd .sig.pick { border: 1px dashed rgba(242,181,68,0.6); border-radius: 4px; padding: 3px 18px 3px 6px; }
+.bd svg { flex: none; display: block; width: 1.9em; height: 0.95em; }
+.bd .block { position: relative; border: 1.6px solid var(--teal); border-radius: 4px; background: var(--panel); padding: 0.45em 0.9em; min-height: 2.6em; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.bd .block.pick { padding-right: 1.45em; cursor: pointer; }
+.bd .block.pick:hover, .bd .sig.pick:hover { background: #22305a; }
+.bd .caret { position: absolute; right: 5px; bottom: 3px; font-size: 0.7rem; color: var(--dim); pointer-events: none; }
+.bd select.over { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; }
+.bd sup { font-size: 0.78em; vertical-align: 0.55em; }
+.frac { display: inline-grid; justify-items: center; line-height: 1.15; vertical-align: middle; }
+.frac > span:first-child { border-bottom: 1.3px solid var(--ink); padding: 0 3px 2px; }
+.frac > span:last-child { padding: 2px 3px 0; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<canvas id="fly" aria-hidden="true"></canvas>
+<div class="top">
+  <nav class="menu" id="menu" aria-label="Beats"></nav>
+  <div class="keys" id="keys"></div>
+  <div class="nav">
+    <button id="back" type="button">← Back</button>
+    <button id="run" type="button" class="primary">Run</button>
+    <button id="runback" type="button" hidden>Run backwards</button>
+    <button id="next" type="button">Next →</button>
+  </div>
+</div>
+<div class="app">
+  <div class="pic" id="pic">
+    <canvas id="cave" aria-label="Left, the time world, where a pen writes on paper. Middle, the barrier. Right, the frequency world, where arrows spin head to tail."></canvas>
+  </div>
+  <div class="side">
+    <div class="count"><span id="count"></span><span class="stepdots" id="stepdots"></span></div>
+    <h1 id="title"></h1>
+    <div id="bdbox" hidden></div>
+    <div class="text" id="text"></div>
+    <div id="frbox" hidden><canvas id="fr" aria-label="Frequency responses"></canvas><div class="cap" id="frcap"></div></div>
+    <div class="ctrls" id="ctrls"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cs = getComputedStyle(document.documentElement), C = k => cs.getPropertyValue(k).trim();
+  const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const DW = 0.2;                      // the arrows' angular velocities are spaced evenly, Δω apart (rad/s)
+  // The arrows repeat every 2π/Δω ≈ 31 s. A step stays on for half that period, until t ≈ 16, after every run.
+  const TS = Math.PI / DW;
+  const DT = 0.02;                     // the trace's time step
+
+  // ---------- complex numbers and processes ----------
+  const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+  const abs = a => Math.hypot(a[0], a[1]);
+  const lagT = T => w => { const d = 1 + (w * T) ** 2; return [1 / d, -w * T / d]; };
+  const resn = (w0, z) => w => { const re = w0 * w0 - w * w, im = 2 * z * w0 * w, d = re * re + im * im; return [w0 * w0 * re / d, -w0 * w0 * im / d]; };
+  const dly = L => w => [Math.cos(w * L), -Math.sin(w * L)];
+  const gain = K => () => [K, 0];
+  const chainG = Gs => w => Gs.reduce((g, G) => mul(g, G(w)), [1, 0]);
+
+  // ---------- the signals' frequency responses ----------
+  const F_imp = () => [1, 0];
+  const F_step = w => [0, -1 / w];                     // 1/(iω)
+  const DRAW_DT = 0.05, DRAW_END = 10, DRAW_TAIL = 12, DRAW_N = Math.round(DRAW_TAIL / DRAW_DT);
+  let drawn = new Float64Array(DRAW_N + 1);
+  const SHAPES = {
+    ramp: t => Math.min(t / 3, 1),
+    hill: t => t < 4 ? Math.sin(Math.PI * t / 4) ** 2 : 0,
+    wave: t => Math.sin(2 * t) * Math.exp(-0.35 * t),
+    pulse: t => t >= 1 && t < 3 ? 1 : 0,
+  };
+  function fade() {           // after t = 10 the drawing fades smoothly to zero by t = 12, out of sight
+    const j0 = Math.round(DRAW_END / DRAW_DT), v = drawn[j0];
+    for (let j = j0 + 1; j <= DRAW_N; j++) drawn[j] = v * 0.5 * (1 + Math.cos(Math.PI * (j * DRAW_DT - DRAW_END) / (DRAW_TAIL - DRAW_END)));
+    S.drawVer = (S.drawVer || 0) + 1;
+  }
+  function setShape(name) {
+    const f = SHAPES[name];
+    for (let j = 0; j <= Math.round(DRAW_END / DRAW_DT); j++) drawn[j] = f(j * DRAW_DT);
+    fade();
+  }
+  const drawnAt = t => { if (t < 0 || t > DRAW_TAIL) return 0; const j = Math.min(DRAW_N, Math.round(t / DRAW_DT)); return drawn[j]; };
+  const memo = { ver: -1, map: new Map() };
+  function F_drawn(w) {
+    if (memo.ver !== S.drawVer) { memo.ver = S.drawVer; memo.map.clear(); }
+    const hit = memo.map.get(w); if (hit) return hit;
+    const r = F_raw(w); memo.map.set(w, r); return r;
+  }
+  function F_raw(w, arr = drawn) {
+    let re = 0, im = 0;
+    const n = arr.length - 1;
+    for (let j = 0; j <= n; j++) { const t = j * DRAW_DT, h = (j === 0 || j === n ? 0.5 : 1) * DRAW_DT * arr[j]; re += h * Math.cos(w * t); im -= h * Math.sin(w * t); }
+    return [re, im];
+  }
+  // a cosine switched on at t = 0, of angular velocity W0, faded out slowly between t = 10 and 24, after the paper ends,
+  // so its frequency response has one clean peak
+  const W0 = 2, SW_END = 24, SW_N = Math.round(SW_END / DRAW_DT), swcos = new Float64Array(SW_N + 1);
+  for (let j = 0; j <= SW_N; j++) { const t = j * DRAW_DT; swcos[j] = Math.cos(W0 * t) * (t <= DRAW_END ? 1 : 0.5 * (1 + Math.cos(Math.PI * (t - DRAW_END) / (SW_END - DRAW_END)))); }
+  const swMemo = new Map();
+  const F_swcos = w => { let r = swMemo.get(w); if (!r) { r = F_raw(w, swcos); swMemo.set(w, r); } return r; };
+  const swcosAt = t => t < 0 || t > SW_END ? 0 : swcos[Math.min(SW_N, Math.round(t / DRAW_DT))];
+  const FOF = { impulse: F_imp, drawn: w => F_drawn(w), swcos: F_swcos, step: F_step };
+
+  // ---------- sampling a frequency response into arrows ----------
+  // Angular velocities evenly spaced: ω_k = kΔω, k = 0 … N, each standing for a band Δω wide (half a band for k = 0). Arrow k is
+  // F(iω_k) times one factor Δω/π, the same for every arrow, so arrow length follows the height of |F|. The step:
+  // one still arrow ½, then angular velocities (2k − 1)Δω with bands 2Δω, the chain of a step that is on for half the period.
+  // On the way into the chain the arrows are also shortened by a taper towards the fastest, which removes the
+  // Gibbs ripple.
+  function samples(kind, N) {
+    const out = [], F = FOF[kind];
+    if (kind === "step") {
+      out.push({ w: 0, still: true, band: 2 * DW });
+      for (let k = 1; k <= N; k++) { const w = (2 * k - 1) * DW; out.push({ w, band: 2 * DW, F: F(w) }); }
+      return out;
+    }
+    for (let k = 0; k <= N; k++) { const w = k * DW; out.push({ w, band: k ? DW : DW / 2, F: F(w) }); }
+    return out;
+  }
+  const STILL = 0.5;
+  const topOf = sm => sm[sm.length - 1].w + sm[sm.length - 1].band / 2;
+  function inputArrows(kind, N) {
+    const sm = samples(kind, N), top = topOf(sm);
+    return sm.map(s => {
+      if (s.still) return { re: STILL, im: 0, w: 0 };
+      const c = s.band / Math.PI * 0.5 * (1 + Math.cos(Math.PI * s.w / top)); return { re: c * s.F[0], im: c * s.F[1], w: s.w };
+    });
+  }
+  // the height a sample shows on the length plot: |F|, and for the still arrow the height it would need to shrink
+  // by the same factor as the rest
+  const stemOf = s => s.still ? STILL * Math.PI / s.band : abs(s.F);
+  // part way through G: length and angle move together; the angle is unwrapped along the arrows
+  function gainsOf(arrows, G, m) {
+    let prev = 0;
+    return arrows.map((a, k) => {
+      const mk = typeof m === "function" ? m(k) : m;
+      const g = G(a.w), L = abs(g); let ph = Math.atan2(g[1], g[0]);
+      while (ph - prev > Math.PI) ph -= 2 * Math.PI; while (ph - prev < -Math.PI) ph += 2 * Math.PI; prev = ph;
+      return { l: 1 + mk * (L - 1), p: mk * ph, L, ph, mk };
+    });
+  }
+  function blend(arrows, G, m) {
+    const gs = gainsOf(arrows, G, m);
+    return arrows.map((a, k) => { const { l, p } = gs[k], c = Math.cos(p), s = Math.sin(p); return { re: l * (a.re * c - a.im * s), im: l * (a.re * s + a.im * c), w: a.w }; });
+  }
+  // between two chains: arrows ease to their new values; arrows only one chain has grow from, or shrink to, nothing
+  function morphed(A, Bs, u) {
+    const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2, n = Math.max(A.length, Bs.length), out = [];
+    for (let k = 0; k < n; k++) { const a = A[k] || { re: 0, im: 0, w: Bs[k].w }, b = Bs[k] || { re: 0, im: 0, w: a.w }; out.push({ re: a.re + (b.re - a.re) * e, im: a.im + (b.im - a.im) * e, w: b.w }); }
+    return out;
+  }
+  const at = (a, t) => { const c = Math.cos(a.w * t), s = Math.sin(a.w * t); return [a.re * c - a.im * s, a.re * s + a.im * c]; };
+  const height = (arrows, t) => { let s = 0; for (const a of arrows) s += a.re * Math.cos(a.w * t) - a.im * Math.sin(a.w * t); return s; };
+
+  // ---------- state ----------
+  const S = { beat: 0, step: 0, fly: 1, flyFrom: 0, selK: 1, morph: 1, trail: [], t: 0, lo: 0, hi: 0, dir: 1, playing: false, m: 0, sw: 0, sending: false, drawVer: 0,
+    w: 1, arr2: [{ re: 1, im: 0 }], arr3: [{ re: 1, im: 0 }, { re: 0, im: 0.4 }], w31: 1, w32: 3,
+    N: 10, w7: 1, proc: "lag", T: 1, input: "step", shape: "ramp", cos: "switched", runAfterSend: false,
+    blocks: [{ type: "lag", T: 1 }, { type: "res", w0: 1.5, z: 0.3 }], view: null, seen: new Set([0]) };
+  setShape("ramp");
+  const curStep = b => b.steps ? b.steps[S.step] : null;
+  const opt = (b, k) => { const st = curStep(b); return st && k in st ? st[k] : b[k]; };   // a step's own value, else the beat's
+  const chainOn = b => opt(b, "chain") !== false;
+  const NS = [10, 20, 40, 80, 160];
+  const RES = resn(1, 0.3);
+  const procG = () => S.proc === "lag" ? lagT(1) : RES;
+  const procExact = t => { if (t <= 0) return 0; if (S.proc === "lag") return 1 - Math.exp(-t); const wd = Math.sqrt(0.91); return 1 - Math.exp(-0.3 * t) * (Math.cos(wd * t) + 0.3 / wd * Math.sin(wd * t)); };
+  const fmt = v => (+v.toFixed(2)).toString();
+  const frac = (n, d) => `<span class="frac"><span>${n}</span><span>${d}</span></span>`;
+  const PROC_HTML = { lag: frac("1", "1 + s"), res: frac("1", "s² + 0.6s + 1") };
+  const BLOCKS = {
+    lag: { html: b => frac("1", `1 + ${b.T === 1 ? "" : fmt(b.T)}s`), G: b => lagT(b.T), dials: [["T", "Time constant T", 0.2, 2.5, 0.1, " s"]], def: { T: 1 } },
+    res: { html: b => frac(fmt(b.w0 * b.w0), `s² + ${fmt(2 * b.z * b.w0)}s + ${fmt(b.w0 * b.w0)}`), G: b => resn(b.w0, b.z), dials: [["w0", "ω₀", 1, 4, 0.1, " rad/s"], ["z", "Relative damping ζ", 0.3, 1.5, 0.05, ""]], def: { w0: 1.5, z: 0.3 } },
+    dly: { html: b => `e<sup>−${fmt(b.L)}s</sup>`, G: b => dly(b.L), dials: [["L", "Delay L", 0, 3, 0.1, " s"]], def: { L: 1 } },
+    k: { html: b => fmt(b.K), G: b => gain(b.K), dials: [["K", "Gain K", 0.2, 3, 0.1, ""]], def: { K: 2 } },
+  };
+  const BLOCK_LABEL = { lag: "First order 1/(1 + sT)", res: "Second order", dly: "Delay e^(−sL)", k: "Gain K" };
+  const BLOCK_NAME = { lag: "First order", res: "Second order", dly: "Delay", k: "Gain" };
+  const yourG = () => chainG(S.blocks.map(b => BLOCKS[b.type].G(b)));
+  const procSel = { opts: [["lag", "1/(1 + s)"], ["res", "1/(s² + 0.6s + 1)"]], val: () => S.proc, on: v => { S.proc = v; } };
+
+  // ---------- sending a chain through G, one arrow at a time, slowest first ----------
+  const sendKind = () => B[S.beat].input || S.input;
+  const nSend = () => B[S.beat].one ? 1 : samples(sendKind(), S.N).length;
+  function plan() { const n = nSend(); return n === 1 ? { SW: 0, D: 1.8, pw: 1 } : n <= 12 ? { SW: 1.25 * (n - 1), D: 1.05, pw: 1 } : { SW: 9, D: 0.5, pw: 0.6 }; }
+  const startK = k => { const p = plan(), n = nSend(); return p.SW * (k / Math.max(1, n - 1)) ** p.pw; };
+  const sendTotal = () => plan().SW + plan().D;
+  const mOf = k => Math.max(0, Math.min(1, (S.sw - startK(k)) / plan().D));
+  const curK = () => { const n = nSend(); let k = n - 1; while (k > 0 && startK(k) > S.sw) k--; return k; };
+
+  // ---------- the beats ----------
+  // A step shows the picture in the text column only when it names a panel; a step with a picture carries a sentence
+  // at most, and the explaining is done on the step before. legend: what each curve on the paper is.
+  const throughStep = () => !!opt(B[S.beat], "through");
+  // the input's chain is shown beside the output's when asked, in a beat with a process, once the input has gone through
+  const showIn = b => !!(S.showIn && b.inChain && b.inChain());
+  const eternal = t => { const g = lagT(1)(W0); return abs(g) * Math.cos(W0 * t + Math.atan2(g[1], g[0])); };
+  const B = [
+    {
+      title: "One spinning arrow", short: "One arrow",
+      steps: [
+        { title: "Two worlds",
+          text: `<p>Plato taught that what we see are shadows of simpler forms. Here he sits in two worlds at once.</p>
+                 <p>In the <b>time world</b>, on the left, we measure signals. In the <b>frequency world</b>, on the right, a signal is a chain of spinning arrows. The simplest chain is one arrow. Its tip glows, and its light crosses the barrier to the pen.</p>
+                 <p>Press <b>Run</b>.</p>`,
+          aside: "The frequency world is the complex plane rotated a quarter turn, with the real axis pointing up. We rotated it only to keep the animations clean: the light then goes straight across to the pen." },
+        { title: "Length, angle, angular velocity", panel: "samp", ctrls: ["w", "readout"],
+          text: `<p>Drag the tip to set the arrow's length and where it points at t = 0. The slider sets how fast it rotates, its angular velocity ω. Below, the arrow is drawn at its ω.</p>`,
+          look: "Run again after each change. What does each do to the curve?",
+          answer: "Length sets the amplitude, ω the frequency, and the starting angle the phase: where the peaks fall. One arrow draws any sinusoid A cos(ωt + φ)." },
+      ],
+      fr: () => ({ sig: "arrows" }), legend: [["dark", "signal"]],
+      ctrls: [], t0: 0, t1: 13, minRange: [-1.6, 1.6], live: true, drag: "arr2",
+      arrows: () => [{ ...S.arr2[0], w: S.w }],
+    },
+    {
+      title: "Two arrows, head to tail", short: "Two arrows",
+      text: `<p>A second arrow is fixed to the tip of the first, and the pen follows the end of the chain. At every moment it draws the sum of what each arrow would draw alone: chaining arrows adds their sinusoids.</p>
+             <p>Drag either tip, and set each ω with its slider. Below, both arrows, each at its own ω.</p>`,
+      panel: "samp", fr: () => ({ sig: "arrows" }),
+      legend: [["dark", "signal"], ["faint", "each arrow alone"]],
+      ctrls: ["w31", "w32"], t0: 0, t1: 13, minRange: [-1.5, 1.5], parts: true, live: true, drag: "arr3",
+      arrows: () => [{ ...S.arr3[0], w: S.w31 }, { ...S.arr3[1], w: S.w32 }],
+    },
+    {
+      title: "Building a step", short: "A step",
+      steps: [
+        { chain: false, title: "Which chain draws a step?",
+          text: `<p>Every signal has a <b>frequency response</b> F(iω): one complex number at every angular velocity ω. Its length says how long the arrow rotating at that ω is, and its angle which way that arrow points at t = 0.</p>
+                 <p>It is drawn as two separate pictures against ω: the length |F(iω)| above, the angle arg F(iω) below.</p>` },
+        { panel: "resp", chain: false, title: "The step's frequency response",
+          text: `<p>For the step, F(iω) = 1/(iω): length 1/ω, angle −90°.</p><p>We also need one extra arrow at angular velocity 0, of length ½: the step's average height. It never rotates, and it is drawn at ω = 0.</p>` },
+        { panel: "samp", chain: false, ctrls: ["N"], title: "The samples",
+          text: `<p>At evenly spaced ω an arrow stands under the curve, as tall as the curve is high, pointing at the angle below. <b>More arrows</b> samples more ω and gives a better approximation.</p>` },
+        { panel: "samp", fly: true, run: "none", title: "Stacking the arrows",
+          text: `<p>Slowest first, each arrow rotates to its angle, is scaled to fit, and lands on the tip of the one before: the chain at t = 0.</p>` },
+        { run: "both", title: "Forwards and backwards",
+          text: `<p>Press <b>Run</b>: from t = 0 the arrows fan out, each at its own ω. Press <b>Run backwards</b>: they rotate the other way and draw the time before t = 0.</p>`,
+          look: "What does the pen draw after t = 0, and before?",
+          answer: "About 1 after t = 0 and about 0 before: a step. The chain is set up for t = 0, and the mechanism runs either way from there." },
+        { ctrls: ["N"], title: "Rewind, then run",
+          text: `<p>From now on <b>Run</b> winds the mechanism back to t = −3 first, then runs forward. Press <b>More arrows</b> and run again.</p>`,
+          look: "What changes near t = 0 as arrows are added?",
+          answer: "The jump gets steeper. Before t = 0 the arrows keep rotating, but their heights cancel. With infinitely many arrows they cancel exactly." },
+      ],
+      legend: () => chainOn(B[S.beat]) ? [["dark", "signal"], ["dash", "the step"]] : [["dash", "the step"]],
+      t0: -3, t1: 9, input: "step", Nstart: 10, minRange: [-0.3, 1.3],
+      exact: t => t > 0 ? 1 : 0,
+      fr: () => ({ sig: "step" }),
+      arrows: () => inputArrows("step", S.N),
+    },
+    {
+      title: "Any signal from t = 0", short: "Draw your own",
+      text: `<p>Pick a shape, or draw your own on the paper after t = 0. Its frequency response is redrawn as you draw, and the chain is built from it the same way.</p>`,
+      look: "Which needs more arrows before the pen follows it: the smooth hill or the pulse?",
+      answer: "The pulse. Its corners need the fast arrows: its length falls away slowly with ω, while the hill's drops quickly. The hill is drawn well by 40 arrows.",
+      panel: "samp", legend: [["dark", "signal"], ["dash", "your drawing"]],
+      t0: -3, t1: 10, input: "drawn", draw: true, Nstart: 40, minRange: [-1, 1.3], ctrls: ["shape", "N"],
+      exact: t => t >= 0 ? drawnAt(t) : 0,
+      fr: () => ({ sig: "drawn" }),
+      arrows: () => inputArrows("drawn", S.N),
+    },
+    {
+      title: "One arrow through a process", short: "One arrow through G",
+      steps: [
+        { title: "What a process does to one arrow", run: "none",
+          text: `<p>Feed the process cos ωt.</p>
+                 <p>The process multiplies its arrow by the complex number G(iω), its transfer function at s = iω. For 1/(1 + s) at ω = 1, that is G(i) = 1/(1 + i) = 0.5 − 0.5i. This is the complex number with length 0.71 and angle −45°.</p>` },
+        { title: "Send it through", ctrls: ["send", "w7", "gcalc"], run: "none",
+          text: `<p>Press <b>Send through G(s)</b>: the gold arrow becomes the teal one. Then change ω; the box works out G(iω) for it.</p>`,
+          look: "How do the stretch and the rotation change as ω grows?",
+          answer: "For 1/(1 + s) the arrow shrinks and rotates further back, towards a quarter turn. For the second process it grows near ω = 1, then shrinks and rotates back by up to half a turn." },
+        { title: "Both arrows rotate together", ctrls: ["w7"], sent: true,
+          text: `<p>Press <b>Run</b>. Both arrows rotate at the same ω, so the stretch and the rotation between them never change: the output is |G(iω)| cos(ωt + arg G(iω)).</p>`,
+          aside: "No transient: both arrows have rotated since long before t = 0. That only describes a stable process." },
+        { title: "The Bode plot", panel: "bode", build: true, ctrls: ["sweep", "w7"], sent: true,
+          text: `<p>Do this at every ω, and plot the stretch |G(iω)| and the rotation arg G(iω) against ω: that is the <b>Bode plot</b>. Press <b>Trace the Bode plot</b>.</p>` },
+      ],
+      t0: 0, t1: 13, minRange: [-1.2, 1.2], live: true, one: true, send: true,
+      legend: [["gold", "input cos ωt"], ["teal", "output"]],
+      bd: () => ({ in: "cos ωt", blocks: [{ html: PROC_HTML[S.proc], sel: procSel }], out: "y(t)" }),
+      fr: () => ({ G: procG(), mark: S.w7, build: true }),
+      arrows: () => [{ re: 1, im: 0, w: S.w7 }],
+      out: () => blend([{ re: 1, im: 0, w: S.w7 }], procG(), S.m),
+    },
+    {
+      title: "A step through a process", short: "Step through G",
+      steps: [
+        { title: "Every arrow, at its own ω", run: "none",
+          text: `<p>Now feed in the step's chain. Each arrow goes through exactly like the single one: it is multiplied by G(iω) at its own ω. Read off the Bode plot, it is stretched by the gain and rotated by the phase at that ω.</p>
+                 <p>The slow arrows hardly change. The fast ones are shrunk and rotated the most.</p>` },
+        { title: "Sending the chain", panel: "bode", ctrls: ["send"], run: "none",
+          text: `<p>Press <b>Send through G(s)</b>. A line joins each arrow to its ω on the Bode plot, and the lens shows its stretch and rotation.</p>` },
+        { title: "Run it", ctrls: ["N", "inchain"], sent: true,
+          text: `<p>Press <b>Run</b>. Then press <b>More arrows</b> and run again.</p>`,
+          look: "What does the pen draw?",
+          answer: "The step response: 1 − e^(−t) for 1/(1 + s), an overshoot that settles for the second process. Every arrow was only stretched and rotated, yet the output is a new shape." },
+      ],
+      t0: -3, t1: 10, input: "step", send: true, Nstart: 10, minRange: [-0.2, 1.3],
+      exact: t => S.m > 0.999 ? procExact(t) : null,
+      legend: () => S.m >= 1 ? [["teal", "output"], ["dash", "the step response"]] : [["dark", "input: the step"]],
+      inChain: () => S.m >= 1,
+      bd: () => ({ in: "step", blocks: [{ html: PROC_HTML[S.proc], sel: procSel }], out: "y(t)" }),
+      fr: () => ({ G: procG(), dots: true, mark: S.sending ? inputArrows("step", S.N)[curK()].w : undefined }),
+      arrows: () => blend(inputArrows("step", S.N), procG(), mOf),
+      highlight: () => S.sending ? curK() : -1,
+      outColour: () => S.m >= 1,
+    },
+    {
+      title: "Adding a delay", short: "A delay",
+      steps: [
+        { title: "A delay rotates every arrow back", ctrls: ["T", "inchain"],
+          text: `<p>A delay of L seconds keeps every arrow's length and rotates it back by ωL: a slow arrow a little, a fast one a lot. Here it comes before 1/(1 + s).</p>
+                 <p>Set L, then press <b>Run</b>.</p>`,
+          look: "When does the pen start to rise?",
+          answer: "At t = L. It draws the same 1 − e^(−t) as before, moved L seconds later. Rotating each arrow back by ωL moves the whole curve." },
+        { title: "On the Bode plot", panel: "bode", ctrls: ["T", "inchain"],
+          text: `<p>The gain is unchanged, and the phase falls away faster and faster as ω grows.</p>` },
+      ],
+      t0: -3, t1: 10, input: "step", Nstart: 20, minRange: [-0.2, 1.2],
+      exact: t => t > S.T ? 1 - Math.exp(-(t - S.T)) : 0,
+      legend: [["teal", "output"], ["dash", "1 − e^(−(t − L)), from t = L"]], inChain: () => true,
+      bd: () => ({ in: "step", blocks: [{ html: BLOCKS.dly.html({ L: S.T }) }, { html: PROC_HTML.lag }], out: "y(t)" }),
+      fr: () => ({ G: chainG([dly(S.T), lagT(1)]), parts: [dly(S.T), lagT(1)] }),
+      arrows: () => blend(inputArrows("step", S.N), chainG([dly(S.T), lagT(1)]), 1),
+      outColour: () => true,
+    },
+    {
+      title: "Your turn", short: "Your turn",
+      steps: [
+        { title: "Build a process", ctrls: ["blocks", "inchain"],
+          text: `<p>Up to three blocks: click a block in the diagram to change it, and pick a block below to set its numbers. Click the input to pick a step, an impulse, or a signal you draw on the paper.</p>` },
+        { title: "Its Bode plot", panel: "bode", ctrls: ["N", "inchain"],
+          text: `<p>On the Bode plot, multiplying blocks adds their curves.</p>`,
+          look: "Before you press Run, guess from the plot whether the output will be smaller, slower, later or ringing." },
+      ],
+      t0: -3, t1: 10, Nstart: 40, minRange: [-0.4, 1.2],
+      canDraw: () => S.input === "drawn",
+      inputTrace: () => true,
+      exact: t => S.input === "drawn" ? (t >= 0 ? drawnAt(t) : 0) : null,
+      legend: () => [["gold", "input"], ["teal", "output"], ...(S.input === "drawn" ? [["dash", "your drawing"]] : [])], inChain: () => true,
+      bd: () => ({
+        in: { html: { impulse: "impulse", step: "step", drawn: "your drawing" }[S.input],
+          sel: { opts: [["step", "Step"], ["impulse", "Impulse"], ["drawn", "Draw your own on the paper"]], val: () => S.input,
+            on: v => { S.input = v; if (v === "impulse" && S.N < 160) S.N = 160; } } },
+        blocks: S.blocks.map((bl, i) => ({ html: BLOCKS[bl.type].html(bl),
+          sel: { opts: Object.entries(BLOCK_LABEL), val: () => bl.type, on: v => { S.blocks[i] = { type: v, ...BLOCKS[v].def }; } } })),
+        out: "y(t)" }),
+      fr: () => ({ G: yourG(), parts: S.blocks.length > 1 ? S.blocks.map(b => BLOCKS[b.type].G(b)) : null }),
+      arrows: () => blend(inputArrows(S.input, S.N), yourG(), 1),
+      outColour: () => true,
+    },
+    {
+      title: "Forever, or from t = 0", short: "Two cosines",
+      steps: [
+        { title: "Two cosines", panel: "samp", ctrls: ["cos", "N"],
+          text: `<p>Two different inputs. A cosine that has run <b>forever</b> is one arrow. A cosine <b>switched on</b> at t = 0 is zero before then, so it needs a chain: its frequency response peaks at ω = 2 and spreads over the ω nearby. Switch between them and run each.</p>` },
+        { title: "Through 1/(1 + s)", through: true, ctrls: ["cos", "N", "inchain"],
+          text: `<p>Both go through 1/(1 + s), each arrow multiplied by its G(iω), exactly as before. Run each input.</p>`,
+          look: "When does each output lie on the dashed curve?",
+          answer: "The cosine that ran forever: at every moment, before t = 0 too. The switched-on cosine: its output is zero before t = 0, starts off the dashed curve, and lies on it after about 2 seconds. The gap is the transient." },
+        { title: "With and without a transient", through: true, ctrls: ["cos", "inchain"],
+          text: `<p>Every arrow was multiplied by its G(iω), the same rule for both inputs. The rule is exact, and the picture comes close to it with a finite number of arrows. The theory is general.</p>
+                 <p>What differs is the input. The frequency response gives the output for a cosine that has always run: |G(iω)| cos(ωt + arg G(iω)), with nothing to settle. A cosine switched on at t = 0 starts from rest, and its exact output also holds the transient, shaded: the process settling after the switch. In a stable process the transient dies away, and the output approaches the frequency response's answer.</p>` },
+      ],
+      t0: -3, t1: 10, input: "swcos", Nstart: 160, minRange: [-1.1, 1.1],
+      inputTrace: () => throughStep(), inChain: () => throughStep(),
+      transient: () => throughStep() && S.cos === "switched",
+      exact: t => throughStep() ? eternal(t) : Math.cos(W0 * t),
+      legend: () => throughStep()
+        ? [["gold", S.cos === "forever" ? "input: cos 2t, run forever" : "input: cos 2t, run from t = 0"], ["teal", "output"], ["dash", "output for cos 2t run forever"], ...(S.cos === "switched" ? [["fill", "transient"]] : [])]
+        : [["dark", "signal"], ["dash", "cos 2t, run forever"]],
+      fr: () => S.cos === "switched" ? { sig: "swcos" } : { sig: "arrows" },
+      arrows: () => {
+        const through = throughStep();
+        if (S.cos === "forever") { if (!through) return [{ re: 1, im: 0, w: W0 }]; const g = lagT(1)(W0); return [{ re: g[0], im: g[1], w: W0 }]; }
+        return through ? blend(inputArrows("swcos", S.N), lagT(1), 1) : inputArrows("swcos", S.N);
+      },
+      inputArrows: () => S.cos === "forever" ? [{ re: 1, im: 0, w: W0 }] : inputArrows("swcos", S.N),
+      outColour: () => throughStep(),
+      bd: () => throughStep() ? { in: S.cos === "forever" ? "cos 2t, run forever" : "cos 2t, run from t = 0", blocks: [{ html: PROC_HTML.lag }], out: "y(t)" } : null,
+    },
+  ];
+
+  // the worked value of G(iω) at the current ω, for the box in beat 5
+  function gcalc() {
+    const w = S.w7, g = procG()(w), n = v => (v < 0 ? "−" : "") + Math.abs(v).toFixed(2), sg = v => (v < 0 ? " − " : " + ") + Math.abs(v).toFixed(2);
+    const den = S.proc === "lag" ? `1 + ${w.toFixed(2)}i` : `${n(1 - w * w)}${sg(0.6 * w)}i`;
+    return `s = ${w.toFixed(2)}i: G(s) = 1/(${den})<br>= ${n(g[0])}${sg(g[1])}i<br>length ${abs(g).toFixed(2)}, angle ${(Math.atan2(g[1], g[0]) * 180 / Math.PI).toFixed(0)}°`;
+  }
+  // ---------- dials ----------
+  const DIALS = {
+    w: { label: "Angular velocity ω", min: 0.25, max: 3, step: 0.25, f: v => v.toFixed(2) + " rad/s" },
+    w31: { label: "ω of arrow 1", min: 0.25, max: 4, step: 0.25, f: v => v.toFixed(2) + " rad/s" },
+    w32: { label: "ω of arrow 2", min: 0.25, max: 4, step: 0.25, f: v => v.toFixed(2) + " rad/s" },
+    w7: { label: "Angular velocity ω", min: 0.1, max: 4, step: 0.05, f: v => v.toFixed(2) + " rad/s" },
+    T: { label: "Delay L", min: 0, max: 4, step: 0.1, f: v => v.toFixed(1) + " s" },
+  };
+  function sel(id, label, opts, val, on) {
+    const l = document.createElement("label"); l.textContent = label;
+    const s = document.createElement("select"); s.id = id;
+    for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); }
+    s.value = val; s.onchange = () => on(s.value); l.append(s); return l;
+  }
+  function slider(id, label, min, max, step, val, f, on) {
+    const l = document.createElement("label"), o = document.createElement("output"), r = document.createElement("input");
+    r.type = "range"; r.id = id; r.min = min; r.max = max; r.step = step; r.value = val;
+    o.textContent = f(val); r.oninput = () => { on(+r.value); o.textContent = f(+r.value); };
+    l.append(label + " ", o, r); return l;
+  }
+  function changed(b) { if (!b.live) restart(b); drawBd(b); setRun(); }
+  function buildCtrls(b) {
+    const box = $("ctrls"); box.innerHTML = "";
+    const st = curStep(b);
+    for (const k of (st && st.ctrls ? st.ctrls : b.ctrls || [])) {
+      if (DIALS[k]) { const d = DIALS[k]; box.append(slider("d-" + k, d.label, d.min, d.max, d.step, S[k], d.f, v => { S[k] = v; changed(b); })); continue; }
+      if (k === "N" && b.input === "swcos" && S.cos === "forever") continue;   // one arrow: nothing to add
+      if (k === "N") {
+        const row = document.createElement("div"); row.className = "row";
+        const less = document.createElement("button"); less.type = "button"; less.id = "d-less"; less.textContent = "Fewer";
+        const more = document.createElement("button"); more.type = "button"; more.id = "d-more"; more.textContent = "More arrows"; more.className = "act";
+        const out = document.createElement("span"); out.style.fontFamily = "var(--mono)"; out.style.fontSize = "0.84rem";
+        const sync = () => { const i = NS.indexOf(S.N); less.disabled = i <= 0; more.disabled = i >= NS.length - 1; const sm = samples(b.input || S.input, S.N); out.textContent = `${sm.length} arrows, up to ${sm.at(-1).w.toFixed(1)} rad/s`; };
+        const set = n => { S.morphFrom = traces(b).arrows; S.morph = 0; S.N = n; sync(); if (b.send && S.m > 0) { S.sending = false; S.m = 1; S.sw = sendTotal(); } changed(b); };   // the chain eases to its new arrows
+        less.onclick = () => set(NS[Math.max(0, NS.indexOf(S.N) - 1)]);
+        more.onclick = () => set(NS[Math.min(NS.length - 1, NS.indexOf(S.N) + 1)]);
+        sync(); row.append(more, less, out); box.append(row); continue;
+      }
+      if (k === "gcalc") { const d = document.createElement("div"); d.className = "readout"; d.id = "gcalc"; box.append(d); continue; }
+      if (k === "sweep") {
+        const s = document.createElement("button"); s.type = "button"; s.id = "d-sweep"; s.className = "act"; s.textContent = "Trace the Bode plot";
+        s.onclick = () => { if (S.sweeping) return; S.sweeping = true; S.swp = 0; S.builtTo = 0.05; S.m = 1; S.sw = sendTotal(); restart(b); /* sent, so the trace shows the arrow stretched and turned */ s.textContent = "Tracing…"; s.disabled = true; };
+        box.append(s); continue;
+      }
+      if (k === "readout") { const d = document.createElement("div"); d.className = "readout"; d.id = "readout"; box.append(d); continue; }
+      if (k === "send") {
+        const s = document.createElement("button"); s.type = "button"; s.id = "d-send"; s.className = "act";
+        s.onclick = () => { if (S.m > 0) { S.m = 0; S.sw = 0; S.sending = false; } else S.sending = true; restart(b); setRun(); };
+        box.append(s); continue;
+      }
+      if (k === "inchain") {
+        const l = document.createElement("label"); l.style.cssText = "display:flex;gap:8px;align-items:center;cursor:pointer";
+        const c = document.createElement("input"); c.type = "checkbox"; c.id = "d-inchain"; c.checked = !!S.showIn;
+        c.onchange = () => { S.showIn = c.checked; S.hview = null; changed(b); };
+        l.append(c, "Show the input's chain too"); box.append(l); continue;
+      }
+      if (k === "cos") {
+        const row = document.createElement("div"); row.className = "segs";
+        for (const [v, t] of [["forever", "Running forever"], ["switched", "Switched on at t = 0"]]) {
+          const x = document.createElement("button"); x.type = "button"; x.className = "seg" + (S.cos === v ? " on" : ""); x.textContent = t; x.id = "d-cos-" + v;
+          x.onclick = () => { S.cos = v; S.view = null; S.hview = null; buildCtrls(b); changed(b); };
+          row.append(x);
+        }
+        box.append(row); continue;
+      }
+      if (k === "shape") {
+        box.append(sel("d-shape", "Shape", [["ramp", "Ramp, then hold"], ["hill", "One hill"], ["wave", "Fading wave"], ["pulse", "Pulse from t = 1 to 3"], ["yours", "Your drawing"]], S.shape,
+          v => { S.shape = v; if (v !== "yours") setShape(v); changed(b); }));
+        continue;
+      }
+      if (k === "blocks") {   // one row of tabs, one per block, and the numbers of the chosen block only
+        S.blkSel = Math.min(S.blkSel || 0, S.blocks.length - 1);
+        const tabs = document.createElement("div"); tabs.className = "segs";
+        S.blocks.forEach((bl, i) => { const x = document.createElement("button"); x.type = "button"; x.className = "seg" + (i === S.blkSel ? " on" : ""); x.textContent = `${i + 1}: ${BLOCK_NAME[bl.type]}`; x.onclick = () => { S.blkSel = i; buildCtrls(b); }; tabs.append(x); });
+        const row = document.createElement("div"); row.className = "row"; row.append(tabs);
+        if (S.blocks.length < 3) { const add = document.createElement("button"); add.type = "button"; add.id = "d-add"; add.textContent = "+ block"; add.onclick = () => { S.blocks.push({ type: "res", ...BLOCKS.res.def }); S.blkSel = S.blocks.length - 1; buildCtrls(b); changed(b); }; row.append(add); }
+        if (S.blocks.length > 1) { const x = document.createElement("button"); x.type = "button"; x.textContent = "Remove"; x.onclick = () => { S.blocks.splice(S.blkSel, 1); buildCtrls(b); changed(b); }; row.append(x); }
+        box.append(row);
+        const bl = S.blocks[S.blkSel], i = S.blkSel;
+        for (const [key, lab, mn, mx, stp, unit] of BLOCKS[bl.type].dials) box.append(slider(`d-blk${i}-${key}`, lab, mn, mx, stp, bl[key], v => fmt(v) + unit, v => { bl[key] = v; changed(b); }));
+      }
+    }
+  }
+
+  // ---------- traces, computed once per change ----------
+  let cache = { key: "", tr: null };
+  function traces(b) {
+    const arrows = b.arrows(), out = b.out ? b.out() : null;
+    const key = JSON.stringify([S.beat, S.step, arrows.length, arrows[arrows.length - 1], arrows[0], S.sw, S.N, S.proc, S.T, S.w, S.arr2, S.arr3, S.w31, S.w32, S.w7, S.input, S.shape, S.blocks, S.drawVer, S.cos, S.showIn]);
+    if (key === cache.key) return cache;
+    const n = Math.round((b.t1 - b.t0) / DT) + 1, main = new Float64Array(n), sec = out ? new Float64Array(n) : null, inp = (b.inputTrace && b.inputTrace()) || showIn(b) ? new Float64Array(n) : null;
+    const inArrows = inp ? (b.inputArrows ? b.inputArrows() : inputArrows(b.input || S.input, S.N)) : null;
+    let hMin = 0, hMax = 0;   // sideways reach in the frequency world, as −Im (to the right on screen)
+    const reach = h => { hMin = Math.min(hMin, h); hMax = Math.max(hMax, h); };
+    const side = (arr, t) => { let s = 0; for (const a of arr) s += a.re * Math.sin(a.w * t) + a.im * Math.cos(a.w * t); return s; };
+    for (let i = 0; i < n; i++) { const t = b.t0 + i * DT; main[i] = height(arrows, t); if (sec) sec[i] = height(out, t); if (inp) inp[i] = height(inArrows, t); if (i % 3 === 0) { reach(-side(arrows, t)); if (out) reach(-side(out, t)); } }
+    for (const arr of [arrows, ...(out ? [out] : []), ...(showIn(b) ? [inArrows] : [])]) {
+      if (arr.length <= 3) { let r = 0; for (const a of arr) r += Math.hypot(a.re, a.im); reach(-r); reach(r); }
+      else { let im = 0; for (const a of arr) { im += a.im; reach(-im); } }
+    }
+    let lo = Infinity, hi = -Infinity;
+    const take = v => { if (v === null || !isFinite(v)) return; lo = Math.min(lo, v); hi = Math.max(hi, v); };
+    main.forEach(take); if (sec) sec.forEach(take); if (inp) inp.forEach(take);
+    if (b.exact) for (let i = 0; i < n; i += 5) take(b.exact(b.t0 + i * DT));
+    if (b.minRange) { take(b.minRange[0]); take(b.minRange[1]); }
+    take(0); const pad = 0.12 * (hi - lo || 1);
+    if (!chainOn(b) && !b.one) hMin = hMax = 0;   // nothing drawn yet: the plane sits centred
+    cache = { key, arrows, out, main, sec, inp, inArrows, n, lo: lo - pad, hi: hi + pad, hMin: hMin - 0.06, hMax: hMax + 0.06 };
+    return cache;
+  }
+  const sample = (arr, b, s) => { const i = (s - b.t0) / DT; if (i < 0) return null; const j = Math.min(arr.length - 1, Math.round(i)); return arr[j]; };
+
+  // ---------- Plato ----------
+  // Seated cross-legged and upright, a scroll on his knee, his near hand raised with one finger pointing up to the
+  // forms. Profile facing right; height 1 = seated height, origin on the floor at the back of his seat. The beard hangs
+  // below the mouth and jaw, the hair sits behind the ear, and the raised hand is held well clear of the face, so no
+  // part is drawn over another. "time": the lamplit Plato of the time world. "form": the frequency world's, of light.
+  function platoPaths() {
+    const P = {};
+    P.seat = new Path2D(); P.seat.ellipse(0.3, -0.03, 0.4, 0.045, 0, 0, 7);
+    P.legs = new Path2D();   // crossed legs, the near knee forward, the foot tucked in front
+    P.legs.moveTo(0.04, -0.03); P.legs.bezierCurveTo(0.06, -0.17, 0.3, -0.21, 0.56, -0.16); P.legs.bezierCurveTo(0.68, -0.14, 0.72, -0.06, 0.66, -0.02);
+    P.legs.lineTo(0.06, -0.02); P.legs.closePath();
+    P.shin = new Path2D(); P.shin.moveTo(0.2, -0.06); P.shin.bezierCurveTo(0.34, -0.1, 0.5, -0.1, 0.62, -0.06);
+    P.foot = new Path2D(); P.foot.ellipse(0.6, -0.045, 0.055, 0.02, -0.15, 0, 7);
+    P.torso = new Path2D();  // upright back, chest, a robe gathered at the waist
+    P.torso.moveTo(0.06, -0.12); P.torso.bezierCurveTo(0.04, -0.32, 0.08, -0.52, 0.14, -0.6);
+    P.torso.bezierCurveTo(0.18, -0.64, 0.28, -0.65, 0.32, -0.6); P.torso.bezierCurveTo(0.36, -0.48, 0.36, -0.32, 0.38, -0.16);
+    P.torso.bezierCurveTo(0.28, -0.12, 0.16, -0.11, 0.06, -0.12); P.torso.closePath();
+    P.drape = new Path2D();  // the himation, over the back shoulder and across to the near hip
+    P.drape.moveTo(0.12, -0.6); P.drape.bezierCurveTo(0.2, -0.46, 0.3, -0.3, 0.38, -0.18); P.drape.lineTo(0.3, -0.15); P.drape.bezierCurveTo(0.22, -0.28, 0.12, -0.4, 0.07, -0.44); P.drape.closePath();
+    P.folds = new Path2D();
+    for (const [a, b2, c2, d2] of [[0.1, -0.5, 0.2, -0.26], [0.16, -0.54, 0.3, -0.3], [0.3, -0.13, 0.55, -0.08], [0.22, -0.15, 0.42, -0.05]]) { P.folds.moveTo(a, b2); P.folds.quadraticCurveTo((a + c2) / 2 + 0.03, (b2 + d2) / 2, c2, d2); }
+    P.scroll = new Path2D(); P.scroll.roundRect(0.34, -0.215, 0.2, 0.045, 0.02);
+    P.backArm = new Path2D(); // the far arm, down to the scroll on the knee
+    P.backArm.moveTo(0.16, -0.56); P.backArm.bezierCurveTo(0.2, -0.42, 0.28, -0.28, 0.4, -0.22);
+    P.backHand = new Path2D(); P.backHand.ellipse(0.43, -0.215, 0.035, 0.025, 0.2, 0, 7);
+    P.upper = new Path2D();  // the near arm: shoulder, elbow forward and low, forearm up
+    P.upper.moveTo(0.27, -0.57); P.upper.bezierCurveTo(0.33, -0.5, 0.4, -0.45, 0.46, -0.44);
+    P.fore = new Path2D(); P.fore.moveTo(0.46, -0.44); P.fore.bezierCurveTo(0.5, -0.52, 0.52, -0.62, 0.52, -0.72);
+    P.fist = new Path2D(); P.fist.ellipse(0.52, -0.745, 0.03, 0.035, 0, 0, 7);
+    P.finger = new Path2D(); P.finger.moveTo(0.525, -0.775); P.finger.lineTo(0.53, -0.87);
+    P.neck = new Path2D(); P.neck.moveTo(0.19, -0.62); P.neck.lineTo(0.2, -0.69); P.neck.lineTo(0.27, -0.69); P.neck.lineTo(0.27, -0.62); P.neck.closePath();
+    P.face = new Path2D();   // profile: back of the skull, crown, brow, nose, lips, jaw
+    P.face.moveTo(0.17, -0.74); P.face.bezierCurveTo(0.15, -0.84, 0.21, -0.9, 0.27, -0.895);
+    P.face.bezierCurveTo(0.32, -0.89, 0.34, -0.86, 0.34, -0.83);
+    P.face.lineTo(0.365, -0.79); P.face.lineTo(0.342, -0.782); P.face.lineTo(0.345, -0.765); P.face.lineTo(0.338, -0.755);
+    P.face.bezierCurveTo(0.33, -0.73, 0.3, -0.715, 0.26, -0.715); P.face.bezierCurveTo(0.21, -0.715, 0.18, -0.72, 0.17, -0.74); P.face.closePath();
+    P.hair = new Path2D();   // the back and crown, ending behind the ear
+    P.hair.moveTo(0.28, -0.895); P.hair.bezierCurveTo(0.22, -0.91, 0.15, -0.87, 0.155, -0.8); P.hair.bezierCurveTo(0.155, -0.76, 0.17, -0.73, 0.2, -0.72);
+    P.hair.bezierCurveTo(0.21, -0.76, 0.2, -0.8, 0.23, -0.82); P.hair.bezierCurveTo(0.25, -0.86, 0.28, -0.865, 0.3, -0.875); P.hair.closePath();
+    P.ear = new Path2D(); P.ear.ellipse(0.225, -0.79, 0.014, 0.022, 0, 0, 7);
+    P.beard = new Path2D();  // from the ear down the jaw, under the lips, to a point below the chin
+    P.beard.moveTo(0.215, -0.77); P.beard.bezierCurveTo(0.25, -0.775, 0.29, -0.765, 0.338, -0.755);
+    P.beard.bezierCurveTo(0.35, -0.71, 0.33, -0.66, 0.29, -0.625); P.beard.bezierCurveTo(0.25, -0.64, 0.22, -0.69, 0.205, -0.73); P.beard.closePath();
+    P.strands = new Path2D(); for (const [x0, x1] of [[0.25, 0.265], [0.28, 0.288], [0.31, 0.305]]) { P.strands.moveTo(x0, -0.735); P.strands.quadraticCurveTo(x0 + 0.004, -0.69, x1, -0.655); }
+    P.brow = new Path2D(); P.brow.moveTo(0.3, -0.838); P.brow.quadraticCurveTo(0.318, -0.846, 0.336, -0.838);
+    P.eye = new Path2D(); P.eye.ellipse(0.318, -0.823, 0.009, 0.005, 0, 0, 7);
+    P.wreath = new Path2D(); for (let i = 0; i < 6; i++) { const a = Math.PI * (1.08 + i * 0.13); P.wreath.ellipse(0.25 + 0.085 * Math.cos(a), -0.81 + 0.085 * Math.sin(a), 0.026, 0.01, a + 1.4, 0, 7); }
+    return P;
+  }
+  const PP = platoPaths();
+  // pose: look turns the head (negative looks up), arm turns the raised forearm about the elbow, lean tips the body
+  function plato(g, x, y, size, facing, style, now, pose = { look: 0, arm: 0, lean: 0 }) {
+    const tm = (now || 0) / 1000, breathe = REDUCED ? 0 : Math.sin(tm * 2 * Math.PI / 4.8), nod = REDUCED ? 0 : 0.03 * Math.sin(tm * 2 * Math.PI / 9.5);
+    const P = PP;
+    g.save(); g.translate(x, y); g.scale(size * facing, size); g.rotate(pose.lean);
+    g.lineJoin = "round"; g.lineCap = "round";
+    const withBody = f => { g.save(); g.scale(1, 1 + 0.012 * breathe); f(); g.restore(); };
+    const withHead = f => { g.save(); g.scale(1, 1 + 0.012 * breathe); g.translate(0.23, -0.69); g.rotate(nod + pose.look); g.translate(-0.23, 0.69); f(); g.restore(); };
+    const form = style === "form";
+    const glow = form ? 0.78 + 0.22 * (REDUCED ? 0 : Math.sin(tm * 2 * Math.PI / 3.7)) : REDUCED ? 0.86 : 0.84 + 0.05 * Math.sin(tm * 6.1) + 0.03 * Math.sin(tm * 9.7 + 1);
+    // colours: body, robe, skin, beard, hair, and the outline
+    const K = form
+      ? { body: "rgba(22,44,92,0.92)", robe: "rgba(48,90,150,0.92)", skin: "rgba(60,110,170,0.95)", beard: "rgba(230,245,255,0.55)", hair: "rgba(200,232,255,0.45)",
+          line: `rgba(185,232,255,${0.95 * glow})`, soft: `rgba(185,232,255,${0.5 * glow})`, halo: `rgba(143,211,255,${0.85 * glow})`, blur: 14, eye: "#f4fbff", scroll: "rgba(242,181,68,0.45)", wreath: "rgba(242,181,68,0.9)" }
+      : { body: "#4a3522", robe: "#6a4a2c", skin: "#8a6040", beard: "#b89d76", hair: "#5a4632",
+          line: `rgba(255,205,140,${0.95 * glow})`, soft: `rgba(255,205,140,${0.5 * glow})`, halo: `rgba(255,180,90,${0.6 * glow})`, blur: 7, eye: "#20160e", scroll: "#b8925a", wreath: "#c89a3e" };
+    const outline = (p, w) => { g.lineWidth = w; g.stroke(p); };
+    withBody(() => {
+      g.fillStyle = form ? "rgba(143,211,255,0.07)" : "#2a1d12"; g.fill(P.seat);
+      g.strokeStyle = K.soft; outline(P.backArm, 0.034); g.strokeStyle = form ? "rgba(30,60,110,1)" : "#2e2116"; outline(P.backArm, 0.022);   // the far arm, in shadow behind the body
+      g.shadowColor = K.halo; g.shadowBlur = K.blur;
+      g.fillStyle = K.body; g.fill(P.legs); g.fill(P.torso);
+      g.strokeStyle = K.line; outline(P.legs, 0.016); outline(P.torso, 0.016);
+      g.shadowBlur = 0;
+      g.fillStyle = K.robe; g.fill(P.drape); g.strokeStyle = K.line; outline(P.drape, 0.012);
+      g.strokeStyle = K.soft; outline(P.folds, 0.008); outline(P.shin, 0.01);
+      g.fillStyle = K.skin; g.fill(P.foot); g.strokeStyle = K.line; outline(P.foot, 0.01);
+      g.fillStyle = K.scroll; g.fill(P.scroll); g.strokeStyle = K.line; outline(P.scroll, 0.01);
+      g.fillStyle = K.skin; g.fill(P.backHand); g.strokeStyle = K.line; outline(P.backHand, 0.009);
+      g.fillStyle = K.skin; g.fill(P.neck);
+    });
+    withHead(() => {
+      g.shadowColor = K.halo; g.shadowBlur = K.blur;
+      g.fillStyle = K.skin; g.fill(P.face); g.strokeStyle = K.line; outline(P.face, 0.013);
+      g.shadowBlur = 0;
+      g.fillStyle = K.hair; g.fill(P.hair); g.strokeStyle = K.line; outline(P.hair, 0.009);
+      g.fillStyle = K.skin; g.fill(P.ear); g.strokeStyle = K.soft; outline(P.ear, 0.007);
+      g.fillStyle = K.beard; g.fill(P.beard); g.strokeStyle = K.line; outline(P.beard, 0.01);
+      g.strokeStyle = form ? "rgba(120,170,220,0.7)" : "rgba(120,95,60,0.8)"; outline(P.strands, 0.006);
+      g.strokeStyle = K.line; outline(P.brow, 0.008);
+      g.fillStyle = K.eye; if (form) { g.shadowColor = "#fff"; g.shadowBlur = 6; } g.fill(P.eye); g.shadowBlur = 0;
+      g.fillStyle = K.wreath; g.fill(P.wreath);
+    });
+    withBody(() => {   // the raised near arm, in front of the body and clear of the face
+      g.shadowColor = K.halo; g.shadowBlur = K.blur * 0.7;
+      const fore = f => { g.save(); g.translate(0.46, -0.44); g.rotate(pose.arm); g.translate(-0.46, 0.44); f(); g.restore(); };
+      g.strokeStyle = K.line; outline(P.upper, 0.05); fore(() => outline(P.fore, 0.042));
+      g.shadowBlur = 0;
+      g.strokeStyle = K.robe; outline(P.upper, 0.032); fore(() => { g.strokeStyle = K.skin; outline(P.fore, 0.026); });
+      g.fillStyle = K.robe; g.beginPath(); g.ellipse(0.27, -0.565, 0.035, 0.03, 0, 0, 7); g.fill(); g.strokeStyle = K.line; g.lineWidth = 0.008; g.stroke();   // the shoulder, in front
+      fore(() => {
+        g.fillStyle = K.skin; g.fill(P.fist); g.strokeStyle = K.line; outline(P.fist, 0.009);
+        g.strokeStyle = K.line; outline(P.finger, 0.02); g.strokeStyle = K.skin; outline(P.finger, 0.01);
+      });
+    });
+    g.restore();
+  }
+  // the time world's oil lamp: a small clay lamp whose flame flickers and lights the wall and floor around it
+  function lampFlicker(tm) { return REDUCED ? 1 : 1 + 0.04 * Math.sin(tm * 6.3) + 0.025 * Math.sin(tm * 10.1 + 2) + 0.015 * Math.sin(tm * 17.3 + 1); }
+  function lamp(g, x, y, s, now) {
+    const tm = now / 1000, f = lampFlicker(tm);
+    g.fillStyle = "#6b4a2c"; g.beginPath(); g.ellipse(x, y - 0.08 * s, 0.38 * s, 0.11 * s, 0, 0, 7); g.fill();
+    g.fillStyle = "#57391f"; g.beginPath(); g.moveTo(x + 0.3 * s, y - 0.12 * s); g.lineTo(x + 0.5 * s, y - 0.17 * s); g.lineTo(x + 0.33 * s, y - 0.05 * s); g.fill();
+    const fx = x + 0.47 * s, fy = y - 0.28 * s;
+    const fl = g.createRadialGradient(fx, fy, 0, fx, fy, 0.2 * s * f);
+    fl.addColorStop(0, "rgba(255,250,220,1)"); fl.addColorStop(0.5, "rgba(255,190,90,0.9)"); fl.addColorStop(1, "rgba(255,120,40,0)");
+    g.fillStyle = fl; g.beginPath(); g.ellipse(fx, fy, 0.07 * s, 0.17 * s * f, REDUCED ? 0 : 0.08 * Math.sin(tm * 4.3) + 0.04 * Math.sin(tm * 7.9), 0, 7); g.fill();
+  }
+  // the frequency world's sky: slow ribbons of light, and motes rising from its Plato
+  const MOTES = Array.from({ length: 22 }, (_, i) => ({ x: ((i * 0.618) % 1) - 0.5, p: (i * 0.377) % 1, v: 0.5 + ((i * 0.29) % 1) }));
+  function aurora(g, x0, w, h, now) {
+    if (REDUCED) return;
+    const tm = now / 1000;
+    for (let r = 0; r < 3; r++) {
+      const gr = g.createLinearGradient(0, 0, 0, h * 0.5); gr.addColorStop(0, `rgba(${[90, 140, 120][r]},${[200, 170, 230][r]},255,0.08)`); gr.addColorStop(1, "rgba(90,200,255,0)");
+      g.fillStyle = gr; g.beginPath(); g.moveTo(x0, 0);
+      for (let i = 0; i <= 40; i++) { const xx = x0 + w * i / 40, yy = h * (0.12 + 0.06 * r) + h * 0.05 * Math.sin(i / 6 + tm * (0.13 + 0.05 * r) + r * 2); g.lineTo(xx, yy); }
+      g.lineTo(x0 + w, 0); g.closePath(); g.fill();
+    }
+  }
+  function motes(g, cx, floor, size, now) {
+    if (REDUCED) return;
+    const tm = now / 1000;
+    for (const m of MOTES) {
+      const u = (m.p + tm * 0.05 * m.v) % 1, x = cx + m.x * size * 1.1 + 6 * Math.sin(tm * 0.7 + m.p * 9), y = floor - size * (0.1 + 1.6 * u);
+      g.fillStyle = `rgba(170,225,255,${0.55 * Math.sin(Math.PI * u)})`; g.beginPath(); g.arc(x, y, 1.4, 0, 7); g.fill();
+    }
+  }
+
+  // ---------- drawing the two worlds ----------
+  function fit(c) {
+    const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    const W = Math.round(r.width * d), H = Math.round(r.height * d);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+  }
+  function arrowLine(g, x0, y0, x1, y1, col, wd, head) {
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = wd;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    const L = Math.hypot(x1 - x0, y1 - y0);
+    if (head && L > 6) {
+      const h = Math.min(13, L * 0.38), a = Math.atan2(y1 - y0, x1 - x0);
+      g.beginPath(); g.moveTo(x1, y1);
+      g.lineTo(x1 - h * Math.cos(a - 0.42), y1 - h * Math.sin(a - 0.42));
+      g.lineTo(x1 - h * Math.cos(a + 0.42), y1 - h * Math.sin(a + 0.42)); g.closePath(); g.fill();
+    }
+  }
+  const DUST = Array.from({ length: 70 }, (_, i) => ({ x: (i * 0.6180339) % 1, y: (i * 0.3819660 * 7.3) % 1, p: i * 1.7 }));
+  let geo = null;          // the last frame's layout, for the pointer
+
+  function draw(now) {
+    const b = B[S.beat], [g, W, H] = fit($("cave")), tr = traces(b), t = S.t;
+    const bw = 16, bx = Math.round((W - bw) * 0.55), fx0 = bx + bw, fw = W - fx0;
+    const lg = (typeof b.legend === "function" ? b.legend() : b.legend || []).filter(([k]) => !(b.one && S.m === 0 && k === "teal"));
+    if (showIn(b) && !lg.some(([k]) => k === "gold")) lg.unshift(["gold", "input"]);
+    g.font = `12px ${C("--body")}`;
+    const lgPos = []; { let lx = 58, row = 0; for (const [, txt] of lg) { const w = 30 + g.measureText(txt).width; if (lx > 58 && lx + w > bx - 24) { row++; lx = 58; } lgPos.push([lx, row]); lx += w + 20; } }
+    const lgRows = lg.length ? 1 + Math.max(...lgPos.map(p => p[1])) : 0;
+    const floor = H - 12, ps = Math.max(64, Math.min(120, H * 0.19)), top = 46 + 17 * lgRows, plotBot = floor - ps - 34;
+    const paperTop = 34, paperBot = plotBot + 24;   // the paper's top strip holds its legend
+    const tgt = [tr.lo, tr.hi];
+    if (!S.view) S.view = tgt.slice(); else if (!drawing && dragK === null) { const k = REDUCED ? 1 : 0.12; S.view[0] += (tgt[0] - S.view[0]) * k; S.view[1] += (tgt[1] - S.view[1]) * k; }
+    const [vlo, vhi] = S.view;
+    // the frequency world's pane, cut out like the paper, with the complex plane inside it, centred on what it draws;
+    // the sideways reach eases like the vertical range, so nothing jumps while a tip is dragged
+    const qL = fx0 + 14, qR = W - 14;
+    if (!S.hview) S.hview = [tr.hMin, tr.hMax]; else if (dragK === null) { const k = REDUCED ? 1 : 0.12; S.hview[0] += (tr.hMin - S.hview[0]) * k; S.hview[1] += (tr.hMax - S.hview[1]) * k; }
+    const [hlo, hhi] = S.hview;
+    let sc = (plotBot - top) / (vhi - vlo);
+    sc = Math.min(sc, (qR - qL - 20) / (hhi - hlo));   // it must fit sideways too; the paper's scale follows
+    const ox = (qL + qR) / 2 - (hlo + hhi) / 2 * sc;
+    const oy = top + vhi * sc;
+    const Yv = v => oy - v * sc;
+    // the paper is fixed: time runs left to right from t0 to t1, and the pen moves along it
+    const xL = 14, pL = 58, pR = bx - 30, pps = (pR - pL) / (b.t1 - b.t0), Xt = s => pL + (s - b.t0) * pps;
+    const P = (re, im) => [ox - im * sc, oy - re * sc];
+    geo = { bx, fx0, ox, Xt, Yv, sc, oy, pps, pL, pR, top, plotBot, floor, qL, qR, paperTop, paperBot };
+    const pulse = REDUCED ? 0 : Math.sin(now / 300);
+    const tm = now / 1000, flick = lampFlicker(tm);
+    const gapP = 26, xT = bx - gapP - 0.66 * ps, xF = fx0 + gapP + 0.66 * ps, lampX = xT - 0.62 * ps;
+
+    // the time world: a room lit by the lamp on the floor behind Plato, and a sheet of paper pinned to its wall
+    g.fillStyle = "#120d09"; g.fillRect(0, 0, bx, H);
+    const room = g.createRadialGradient(lampX, floor - 0.2 * ps, 0, lampX, floor - 0.2 * ps, (1.9 * ps + 120) * flick);
+    room.addColorStop(0, "rgba(255,186,105,0.42)"); room.addColorStop(0.35, "rgba(200,130,60,0.18)"); room.addColorStop(1, "rgba(120,70,30,0)");
+    g.fillStyle = room; g.fillRect(0, 0, bx, H);
+    if (!REDUCED) for (const m of MOTES) {   // dust turning slowly in the lamplight
+      const u = (m.p + tm * 0.018 * m.v) % 1, x = lampX + (m.x * 2.2) * ps + 14 * Math.sin(tm * 0.4 + m.p * 7), y = floor - ps * (0.15 + 2.4 * u);
+      const a = 0.4 * Math.sin(Math.PI * u) * Math.max(0, 1 - Math.hypot(x - lampX, y - floor) / (2.8 * ps));
+      g.fillStyle = `rgba(255,214,150,${a})`; g.beginPath(); g.arc(x, y, 1.2, 0, 7); g.fill();
+    }
+    const vig = g.createRadialGradient(bx * 0.55, H * 0.45, Math.min(bx, H) * 0.35, bx * 0.55, H * 0.45, Math.max(bx, H) * 0.85); vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(0,0,0,0.45)");
+    g.fillStyle = vig; g.fillRect(0, 0, bx, H);
+    const wall = g.createLinearGradient(0, 0, 0, floor); wall.addColorStop(0, "rgba(60,42,26,0.35)"); wall.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = wall; g.fillRect(0, 0, bx, floor);
+    g.save(); g.shadowColor = "rgba(0,0,0,0.6)"; g.shadowBlur = 14; g.shadowOffsetY = 4;
+    g.fillStyle = "#efe5cd"; g.fillRect(xL, paperTop, bx - 16 - xL, paperBot - paperTop); g.restore();
+    g.lineWidth = 1; g.strokeStyle = "#ddcfae";
+    const tstep = niceStep(Math.max(1, 52 / pps)), step = niceStep(56 / sc);   // grid lines about as far apart across as up
+    for (let s = Math.ceil(b.t0 / tstep) * tstep; s <= b.t1 + 1e-9; s += tstep) { const xx = Xt(s); g.beginPath(); g.moveTo(xx, paperTop); g.lineTo(xx, paperBot); g.stroke(); }
+    g.font = `11px ${C("--mono")}`; g.textAlign = "right"; g.fillStyle = "#8f8064";
+    for (let v = Math.ceil(vlo / step) * step; v <= vhi; v += step) { const yy = Yv(v); if (yy < paperTop + 4 || yy > paperBot - 4) continue; g.strokeStyle = Math.abs(v) < 1e-9 ? "#a8977a" : "#ddcfae"; g.beginPath(); g.moveTo(xL + 32, yy); g.lineTo(bx - 16, yy); g.stroke(); g.fillText(fmt(+v.toFixed(3)), pL - 8, yy + 4); }
+    if (b.t0 < 0) { g.strokeStyle = "#a8977a"; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(Xt(0), paperTop); g.lineTo(Xt(0), paperBot); g.stroke(); g.setLineDash([]); }
+    g.textAlign = "center"; g.fillStyle = "#3d3427";
+    for (let s = Math.ceil(b.t0 / tstep) * tstep; s <= b.t1 + 1e-9; s += tstep) g.fillText(`${fmt(s)}`, Xt(s), paperBot - 6);
+    g.textAlign = "right"; g.fillText("t (s)", bx - 20, paperBot - 18);
+    g.fillStyle = "#e8dcc0"; g.font = `600 13px ${C("--mono")}`; g.fillText(`t = ${t.toFixed(2)} s`, bx - 16, 22);   // above the paper, beside the world's name
+    // the ink: only over the times the pen has visited
+    g.save(); g.beginPath(); g.rect(xL, paperTop, bx - 16 - xL, paperBot - paperTop); g.clip();
+    const ink = (fn, col, wd, dash, alpha, a0 = S.lo, a1 = S.hi) => {
+      g.strokeStyle = col; g.lineWidth = wd; g.globalAlpha = alpha || 1; g.setLineDash(dash || []); g.beginPath(); let on = false;
+      for (let s = a0; s <= a1 + 1e-9; s += DT) { const v = fn(s); if (v === null) { on = false; continue; } const xx = Xt(s), yy = Math.max(-5000, Math.min(5000, Yv(v))); on ? g.lineTo(xx, yy) : (g.moveTo(xx, yy), on = true); }
+      g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    };
+    const outCol = (b.out ? S.m > 0 : b.outColour && b.outColour()) ? "#0f766e" : "#2a1f14";
+    if (b.exact) ink(s => b.exact(s), "#8a7a5c", 1.6, [7, 5], 1, b.t0, b.t1);
+    if (b.parts) tr.arrows.forEach(a => ink(s => at(a, s)[0], "#a16207", 1.6, [], 0.45));
+    if (tr.inp) ink(s => sample(tr.inp, b, s), "#a16207", 2, [], 0.5);
+    if (b.out) ink(s => sample(tr.main, b, s), "#a16207", 2.2, [], 0.7);
+    if (b.transient && b.transient()) {   // the gap between the output and the frequency response's answer, from t = 0
+      g.fillStyle = "rgba(15,118,110,0.2)"; g.beginPath(); const a0 = Math.max(0, S.lo), a1 = S.hi;
+      if (a1 > a0) { for (let s = a0; s <= a1 + 1e-9; s += DT) g.lineTo(Xt(s), Yv(sample(tr.main, b, s))); for (let s = a1; s >= a0 - 1e-9; s -= DT) g.lineTo(Xt(s), Yv(b.exact(s))); g.closePath(); g.fill(); }
+    }
+    if (!(b.one && S.m === 0)) ink(s => sample(b.out ? tr.sec : tr.main, b, s), outCol, 2.8);
+    g.restore();
+    // the legend, one row along the top of the paper: what each curve is, so the words need not say it
+    const LS = { gold: ["#a16207", 2.2, [], 0.7], teal: ["#0f766e", 2.8, [], 1], dark: ["#2a1f14", 2.8, [], 1], dash: ["#8a7a5c", 1.6, [7, 5], 1], faint: ["#a16207", 1.6, [], 0.45], fill: ["#0f766e", 1, [], 1] };
+    g.font = `12px ${C("--body")}`; g.textAlign = "left";
+    lg.forEach(([k, txt], i) => {
+      const [lx, row] = lgPos[i], ly = paperTop + 17 + 17 * row, [col, wd, dash, al] = LS[k];
+      g.strokeStyle = col; g.lineWidth = wd; g.setLineDash(dash); g.globalAlpha = al;
+      if (k === "fill") { g.fillStyle = "rgba(15,118,110,0.25)"; g.fillRect(lx, ly - 9, 24, 9); } else { g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 24, ly - 4); g.stroke(); }
+      g.setLineDash([]); g.globalAlpha = 1;
+      g.fillStyle = "#3d3427"; g.fillText(txt, lx + 30, ly);
+    });
+    if (canDraw(b) && !S.playing) { g.fillStyle = "#6f6450"; g.font = `12px ${C("--body")}`; g.textAlign = "left"; g.fillText("Draw on the paper, after t = 0, to change the signal", Xt(0) + 6, paperBot - 24); }
+
+    // the frequency world: an aurora sky, and the pane of the complex plane
+    const grd = g.createLinearGradient(fx0, 0, W, H); grd.addColorStop(0, "#0d1730"); grd.addColorStop(1, "#0a0f1f");
+    g.fillStyle = grd; g.fillRect(fx0, 0, fw, H);
+    aurora(g, fx0, fw, H, now);
+    if (!REDUCED) { const per = 11000, u = (now % per) / 900; if (u < 1) {   // a shooting star, about every 11 s
+      const k = Math.floor(now / per), sx = fx0 + fw * (0.2 + 0.6 * ((k * 0.618) % 1)), sy = 12 + 18 * ((k * 0.37) % 1), x = sx + 120 * u, y = sy + 28 * u;
+      const st = g.createLinearGradient(x - 50, y - 12, x, y); st.addColorStop(0, "rgba(200,230,255,0)"); st.addColorStop(1, `rgba(230,245,255,${0.8 * Math.sin(Math.PI * u)})`);
+      g.strokeStyle = st; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x - 50, y - 12); g.lineTo(x, y); g.stroke(); } }
+    for (const d of DUST) { const tw = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now / 900 + d.p); g.fillStyle = `rgba(190,210,255,${0.08 + 0.18 * tw})`; g.fillRect(fx0 + d.x * fw, d.y * (floor - 10), 1.5, 1.5); }
+    g.save(); g.shadowColor = "rgba(120,190,255,0.35)"; g.shadowBlur = 16;
+    const pane = g.createLinearGradient(0, paperTop, 0, paperBot); pane.addColorStop(0, "rgba(28,48,96,0.92)"); pane.addColorStop(1, "rgba(18,32,70,0.92)");
+    g.fillStyle = pane; g.fillRect(qL, paperTop, qR - qL, paperBot - paperTop); g.restore();
+    g.strokeStyle = "rgba(160,215,255,0.5)"; g.lineWidth = 1; g.strokeRect(qL + 0.5, paperTop + 0.5, qR - qL - 1, paperBot - paperTop - 1);
+    g.save(); g.beginPath(); g.rect(qL + 1, paperTop + 1, qR - qL - 2, paperBot - paperTop - 2); g.clip();
+    g.strokeStyle = "rgba(170,195,240,0.28)"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(qL, oy); g.lineTo(qR, oy); g.moveTo(ox, paperTop); g.lineTo(ox, paperBot); g.stroke();
+    g.fillStyle = "rgba(190,210,245,0.7)"; g.font = `11px ${C("--mono")}`; g.textAlign = "left";
+    g.fillText("Re", ox + 5, paperTop + 14); g.fillText("Im", qL + 6, oy - 6);
+    const [, uy] = P(1, 0); if (uy > paperTop) { g.beginPath(); g.moveTo(ox - 5, uy); g.lineTo(ox + 5, uy); g.stroke(); g.fillText("1", ox + 8, uy + 4); }
+
+    const hiK = b.highlight ? b.highlight() : -1; geo.hiMid = null;
+    const drawChain = (arrows, col, am = 1) => {   // am: how strongly it is drawn
+      const few = arrows.length <= 12; let re = 0, im = 0;
+      arrows.forEach((a, k) => {
+        const v = at(a, t), [x0, y0] = P(re, im); re += v[0]; im += v[1]; const [x1, y1] = P(re, im);
+        if (arrows.length <= 3) { g.strokeStyle = hexA(typeof col === "function" ? col(k) : col, 0.22 * am); g.lineWidth = 1; g.setLineDash([2, 5]); g.beginPath(); g.arc(x0, y0, Math.hypot(a.re, a.im) * sc, 0, 7); g.stroke(); g.setLineDash([]); }
+        const f = arrows.length > 1 ? k / (arrows.length - 1) : 0;
+        g.globalAlpha = (few ? 1 : 1 - 0.45 * f) * am;
+        arrowLine(g, x0, y0, x1, y1, typeof col === "function" ? col(k) : col, few ? 3.2 : arrows.length > 60 ? 1.3 : 2, few || arrows.length <= 40);
+        if (k === hiK) { g.globalAlpha = 1; g.shadowColor = "#fff"; g.shadowBlur = 12; arrowLine(g, x0, y0, x1, y1, "#ffffff", 3.4, true); g.shadowBlur = 0; geo.hiMid = [(x0 + x1) / 2, (y0 + y1) / 2]; }
+      });
+      g.globalAlpha = 1;
+      return P(re, im);
+    };
+    const gold = C("--gold"), teal = C("--teal");
+    let tip, inTip = null;
+    if (b.one && S.m === 0) tip = drawChain(tr.arrows, gold);   // not sent yet: only the input arrow
+    else if (b.one) {
+      inTip = drawChain(tr.arrows, gold);
+      tip = drawChain(tr.out, teal);
+      const aIn = Math.atan2(-(inTip[1] - oy), inTip[0] - ox), aOut = Math.atan2(-(tip[1] - oy), tip[0] - ox);
+      const r = Math.min(46, 0.45 * Math.hypot(tip[0] - ox, tip[1] - oy) + 18);
+      let d = aOut - aIn; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      g.strokeStyle = "rgba(236,230,214,0.7)"; g.lineWidth = 1.5; g.beginPath(); g.arc(ox, oy, r, -aIn, -aIn - d, d > 0); g.stroke();
+      const g7 = procG()(S.w7), deg = Math.atan2(g7[1], g7[0]) * 180 / Math.PI;
+      g.fillStyle = C("--ink"); g.font = `12px ${C("--mono")}`; g.textAlign = "right";
+      if (S.m >= 1) g.fillText(`length ×${abs(g7).toFixed(2)}, rotated ${deg.toFixed(0)}°`, qR - 10, paperBot - 10); g.textAlign = "left";
+    } else if (chainOn(b) && S.fly >= 1) {
+      if (showIn(b)) inTip = drawChain(tr.inArrows, gold, 0.45);   // the input's chain, faint, behind
+      tip = drawChain(S.morph < 1 && S.morphFrom ? morphed(S.morphFrom, tr.arrows, S.morph) : tr.arrows, b.send ? k => mOf(k) > 0.5 ? teal : gold : b.outColour && b.outColour() ? teal : gold);   // while sending, each arrow turns teal as it goes through
+    }
+    if (b.send && !b.one && S.sending) lens(g, qR - 62, paperTop + 50, now, fw < 300 ? 0.75 : 1);   // top right: the step's chain stays below height ½ there
+    if (tip && S.playing && !REDUCED) { S.trail.push([tip[0], tip[1], now]); }
+    while (S.trail.length && now - S.trail[0][2] > 1400) S.trail.shift();
+    if (S.trail.length > 1) {   // the tip's recent path, fading behind it
+      for (let i = 1; i < S.trail.length; i++) { const [x0, y0] = S.trail[i - 1], [x1, y1, t1] = S.trail[i], a = Math.max(0, 1 - (now - t1) / 1400); g.strokeStyle = `rgba(255,236,190,${0.5 * a * a})`; g.lineWidth = 1 + 2.5 * a; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+    }
+    const noChain = !tip;           // no chain yet: the frequency world waits, the pen rests at 0
+    if (noChain) {
+      tip = P(0, 0);
+      g.font = `600 13px ${C("--body")}`; g.fillStyle = "rgba(170,200,255,0.75)"; g.textAlign = "center";
+      if (!chainOn(b)) g.fillText("No chain yet", (qL + qR) / 2, paperTop + 40);
+      g.textAlign = "left";
+    }
+    g.restore();
+    const tipCol = (b.one ? S.m > 0 : b.send ? S.m >= 1 : b.outColour && b.outColour()) ? teal : gold;
+    const penX = Xt(t);
+    // light from a tip: across the frequency world, through the barrier, and over the paper to the pen
+    const beamTo = ([x, y], col, strong) => {
+      const by = Math.max(paperTop + 2, Math.min(paperBot - 2, y));
+      const bm = g.createLinearGradient(penX, 0, x, 0); bm.addColorStop(0, hexA(col, strong ? 0.8 : 0.4)); bm.addColorStop(1, hexA(col, strong ? 0.2 : 0.1));
+      g.strokeStyle = bm; g.lineWidth = strong ? 2 : 1.5; g.beginPath(); g.moveTo(x, by); g.lineTo(penX, by); g.stroke();
+      return by;
+    };
+    const byIn = inTip ? beamTo(inTip, gold, false) : null;
+    const by = noChain ? Math.max(paperTop + 2, Math.min(paperBot - 2, oy)) : beamTo(tip, tipCol, true);
+    if (!REDUCED && !noChain) {   // motes of light running from the tip towards the pen
+      const gap = 22, off = (now / 12) % gap, len = Math.max(1, tip[0] - penX);
+      g.fillStyle = hexA(tipCol, 0.9);
+      for (let x = tip[0] - off; x > penX; x -= gap) { if (x > bx && x < fx0) continue; g.globalAlpha = 0.25 + 0.6 * (1 - (x - penX) / len); g.beginPath(); g.arc(x, by, 1.8, 0, 7); g.fill(); }
+      g.globalAlpha = 1;
+    }
+    if (inTip) glowTip(g, inTip, gold, pulse, 0.5);
+    const lift = Math.max(0, Math.min(1, (oy - tip[1]) / Math.max(1, oy - top)));
+    if (!noChain) glowTip(g, tip, tipCol, pulse, 1 + 0.7 * lift);
+
+    // the barrier, lit where the light passes
+    const bg = g.createLinearGradient(bx, 0, fx0, 0); bg.addColorStop(0, "rgba(200,215,255,0.10)"); bg.addColorStop(0.5, "rgba(220,230,255,0.28)"); bg.addColorStop(1, "rgba(200,215,255,0.10)");
+    g.fillStyle = bg; g.fillRect(bx, 0, bw, H);
+    g.strokeStyle = "rgba(220,230,255,0.45)"; g.lineWidth = 1; g.beginPath(); g.moveTo(bx + 0.5, 0); g.lineTo(bx + 0.5, H); g.moveTo(fx0 - 0.5, 0); g.lineTo(fx0 - 0.5, H); g.stroke();
+    const spot = g.createRadialGradient(bx + bw / 2, by, 0, bx + bw / 2, by, (24 + 3 * pulse) * (1 + 0.5 * lift));
+    spot.addColorStop(0, hexA(tipCol, 0.9)); spot.addColorStop(0.3, hexA(tipCol, 0.4)); spot.addColorStop(1, hexA(tipCol, 0));
+    if (!noChain) { g.fillStyle = spot; g.fillRect(bx - 50, by - 50, bw + 100, 100); }
+    if (!noChain && !REDUCED) for (let r = 0; r < 3; r++) {   // ripples in the barrier where the light goes through
+      const u = ((now / 1600) + r / 3) % 1; g.strokeStyle = hexA(tipCol, 0.35 * (1 - u)); g.lineWidth = 1;
+      g.beginPath(); g.ellipse(bx + bw / 2, by, 3 + 7 * u, 8 + 34 * u, 0, 0, 7); g.stroke();
+    }
+    // the pen, where the light lands on the paper
+    const nib = g.createRadialGradient(penX, by, 0, penX, by, 14); nib.addColorStop(0, hexA(tipCol, 0.8)); nib.addColorStop(1, hexA(tipCol, 0));
+    g.fillStyle = nib; g.beginPath(); g.arc(penX, by, 14, 0, 7); g.fill();
+    g.fillStyle = "#1d1610"; g.beginPath(); g.moveTo(penX, by); g.lineTo(penX + 6, by - 16); g.lineTo(penX + 11, by - 13); g.closePath(); g.fill();
+    g.fillStyle = outCol; g.beginPath(); g.arc(penX, by, S.playing ? 2.8 + 0.8 * pulse : 2.4, 0, 7); g.fill();
+    if (byIn !== null) {   // the input's own pen, where its light lands
+      const nb = g.createRadialGradient(penX, byIn, 0, penX, byIn, 11); nb.addColorStop(0, hexA(gold, 0.7)); nb.addColorStop(1, hexA(gold, 0));
+      g.fillStyle = nb; g.beginPath(); g.arc(penX, byIn, 11, 0, 7); g.fill();
+      g.fillStyle = "#5a3d12"; g.beginPath(); g.moveTo(penX, byIn); g.lineTo(penX + 5, byIn - 13); g.lineTo(penX + 9, byIn - 11); g.closePath(); g.fill();
+      g.fillStyle = "#a16207"; g.beginPath(); g.arc(penX, byIn, 2.2, 0, 7); g.fill();
+    }
+
+    // one floor through both worlds; Plato on each side, facing the other through the barrier
+    const fl = g.createLinearGradient(0, floor - 2, 0, H); fl.addColorStop(0, "#3a2a1a"); fl.addColorStop(1, "#140e09");
+    g.fillStyle = fl; g.fillRect(0, floor, bx, H - floor);
+    const ff = g.createLinearGradient(0, floor - 2, 0, H); ff.addColorStop(0, "#16264a"); ff.addColorStop(1, "#0a1226");
+    g.fillStyle = ff; g.fillRect(fx0, floor, fw, H - floor);
+    g.strokeStyle = "rgba(225,190,140,0.45)"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, floor + 0.5); g.lineTo(bx, floor + 0.5); g.stroke();
+    g.strokeStyle = "rgba(143,211,255,0.55)"; g.beginPath(); g.moveTo(fx0, floor + 0.5); g.lineTo(W, floor + 0.5); g.stroke();
+    // the lamp's light behind the time world's Plato, so his outline stands clear of the dark
+    const back = g.createRadialGradient(xT + 0.25 * ps, floor - 0.5 * ps, 0, xT + 0.25 * ps, floor - 0.5 * ps, 0.95 * ps * flick);
+    back.addColorStop(0, "rgba(255,200,130,0.20)"); back.addColorStop(1, "rgba(255,200,130,0)");
+    g.fillStyle = back; g.beginPath(); g.arc(xT + 0.25 * ps, floor - 0.5 * ps, 0.95 * ps * flick, 0, 7); g.fill();
+    // the glowing Plato's shadow, falling along the floor through the barrier
+    const shd = g.createLinearGradient(xF, 0, xT - 0.2 * ps, 0); shd.addColorStop(0, "rgba(0,0,0,0)"); shd.addColorStop(0.35, "rgba(0,0,0,0.45)"); shd.addColorStop(1, "rgba(0,0,0,0.6)");
+    g.fillStyle = shd; g.beginPath(); g.ellipse((xT + xF) / 2, floor + 4, (xF - xT) / 2 + 0.2 * ps, 5, 0, 0, 7); g.fill();
+    lamp(g, lampX, floor, ps * 0.32, now);
+    motes(g, xF - 0.3 * ps, floor, ps, now);
+    const aura = g.createRadialGradient(xF - 0.3 * ps, floor - 0.5 * ps, 0, xF - 0.3 * ps, floor - 0.5 * ps, ps);
+    aura.addColorStop(0, "rgba(120,190,255,0.16)"); aura.addColorStop(1, "rgba(120,190,255,0)");
+    g.fillStyle = aura; g.beginPath(); g.arc(xF - 0.3 * ps, floor - 0.5 * ps, ps, 0, 7); g.fill();
+    {
+      const look = -0.32 + 0.44 * (by - paperTop) / Math.max(1, paperBot - paperTop) /* he lifts his head as the pen rises */, hh = Math.max(-1, Math.min(1, (oy - (noChain ? oy : tip[1])) / Math.max(1, oy - top)));
+      const tgtT = { look, arm: S.playing ? -0.12 + 0.06 * Math.sin(tm * 3) : 0, lean: S.playing ? 0.03 : 0 };
+      const tgtF = { look: S.playing ? -0.08 : 0, arm: (S.playing || S.sending || S.fly < 1 ? 0.25 : 0) - 0.18 * hh, lean: S.sending || S.fly < 1 ? -0.025 : 0 };
+      const ease = (o, t) => { const k = REDUCED ? 1 : 0.06; for (const key in t) o[key] += (t[key] - o[key]) * k; };
+      S.poseT = S.poseT || { look: 0, arm: 0, lean: 0 }; S.poseF = S.poseF || { look: 0, arm: 0, lean: 0 }; ease(S.poseT, tgtT); ease(S.poseF, tgtF);
+      plato(g, xT, floor, ps, 1, "time", now, S.poseT);
+      plato(g, xF, floor, ps, -1, "form", now + 2300, S.poseF);
+    }
+
+    g.font = `600 12px ${C("--mono")}`; g.textAlign = "left"; g.fillStyle = "#d8c8a4";
+    g.fillText("TIME WORLD", xL, 22);
+    g.fillStyle = "rgba(170,200,255,0.9)"; g.fillText("FREQUENCY WORLD", qL, 22);
+
+    drawFr(b);
+  }
+  // while sending: a lens at the pane's corner with the arrow being sent, before (gold) and after (teal)
+  function lens(g, cx, cy, now, z = 1) {
+    const b = B[S.beat], k = curK(), ins = inputArrows(sendKind(), S.N), a = ins[k], gs = gainsOf(ins, procG(), mOf)[k];
+    const r = 36 * z, ang = Math.atan2(a.im, a.re), A = 30 * z;   // z < 1 in a narrow frequency world
+    g.save();
+    g.fillStyle = "rgba(10,16,34,0.85)"; g.strokeStyle = "rgba(220,235,255,0.6)"; g.lineWidth = 1.2;
+    g.beginPath(); g.arc(cx, cy, r + 8, 0, 7); g.fill(); g.stroke();
+    const end = (len, th) => [cx - len * Math.sin(th), cy - len * Math.cos(th)];   // real part up, as in the chain
+    const [ex, ey] = end(A, ang);
+    g.setLineDash([3, 3]); arrowLine(g, cx, cy, ex, ey, hexA(C("--gold"), 0.85), 2, true); g.setLineDash([]);
+    const [tx, ty] = end(A * gs.l, ang + gs.p);
+    arrowLine(g, cx, cy, tx, ty, gs.mk > 0 ? C("--teal") : C("--gold"), 2.6, true);
+    g.fillStyle = C("--ink"); g.font = `600 ${Math.round(12 * z)}px ${C("--mono")}`; g.textAlign = "left";
+    g.fillText(`ω = ${a.w.toFixed(1)} rad/s`, cx - r - 4, cy + r + 24);
+    g.fillText(`×${gs.L.toFixed(2)}, ${(gs.ph * 180 / Math.PI).toFixed(0)}°`, cx - r - 4, cy + r + 39);
+    g.restore();
+  }
+  function tipsAt(arrows, t, P) { let re = 0, im = 0; return arrows.map(a => { const v = at(a, t); re += v[0]; im += v[1]; return P(re, im); }); }
+  const canDraw = b => !!(b.draw || (b.canDraw && b.canDraw()));
+  function glowTip(g, [x, y], col, pulse, k) {
+    const r = (16 + 3 * pulse) * k, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(255,255,240,1)"); gr.addColorStop(0.25, hexA(col, 0.9)); gr.addColorStop(1, hexA(col, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+  function niceStep(x) { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+
+  // ---------- the block diagram ----------
+  const wire = cls => `<svg width="38" height="14" viewBox="0 0 38 14" aria-hidden="true"><line x1="0" y1="7" x2="30" y2="7" stroke="${cls}" stroke-width="2"/><path d="M38 7 l-9 -5 v10 z" fill="${cls}"/></svg>`;
+  function drawBd(b) {
+    const box = $("bdbox"), v = b.bd ? b.bd() : null;
+    box.hidden = !v; if (!v) { box.innerHTML = ""; return; }
+    const pick = (cls, html, s) => s
+      ? `<div class="${cls} pick">${html}<select class="over" aria-label="Change">${s.opts.map(([o, t]) => `<option value="${o}"${o === s.val() ? " selected" : ""}>${esc(t)}</option>`).join("")}</select><span class="caret">▾</span></div>`
+      : `<div class="${cls}">${html}</div>`;
+    const inn = typeof v.in === "string" ? { html: esc(v.in) } : v.in;
+    const parts = [pick("sig in", inn.html, inn.sel), wire("#f2b544")];
+    v.blocks.forEach((bl, i) => { parts.push(pick("block", bl.html, bl.sel)); parts.push(wire(i === v.blocks.length - 1 ? "#4fd1c5" : "#9aa3b8")); });
+    parts.push(`<div class="sig out">${esc(v.out)}</div>`);
+    box.innerHTML = `<div class="bd">${parts.join("")}</div>`;
+    const el = box.firstChild, room = box.clientWidth - 4; let fs = 15;   // shrink a long chain of blocks to fit the column
+    el.style.fontSize = fs + "px"; while (el.scrollWidth > room && fs > 13) el.style.fontSize = --fs + "px";
+    if (el.scrollWidth > room) { el.style.flexWrap = "wrap"; el.style.width = "auto"; el.style.rowGap = "8px"; el.style.justifyContent = "center"; }
+    const sels = box.querySelectorAll("select.over"), handlers = [inn.sel, ...v.blocks.map(x => x.sel)].filter(Boolean);
+    sels.forEach((s, i) => { s.onchange = () => { handlers[i].on(s.value); buildCtrls(b); changed(b); cave.style.cursor = canDraw(b) ? "crosshair" : "default"; }; });
+  }
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+  // ---------- the pictures in the text column ----------
+  // Every picture is its own framed box with its own title and axes, so the length and the angle, or the gain and
+  // the phase, are never read as one plot.
+  function boxFrame(g, x, y, w, h, title) {
+    g.fillStyle = C("--panel2"); g.fillRect(x, y, w, h);
+    g.strokeStyle = C("--frame"); g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.fillStyle = C("--ink"); g.font = `600 11px ${C("--body")}`; g.textAlign = "left"; g.fillText(title, x + 8, y + 14);
+  }
+  let geoP = null;           // where each arrow stands in the length plot, for arrows flying into the chain
+  let geoB = null;           // while sending: the Bode point of the arrow being sent
+  function panelMode(b) { return opt(b, "panel"); }
+  function drawFr(b) {
+    const mode = panelMode(b), on = !!(b.fr && mode);
+    geoP = null; geoB = null; $("frbox").hidden = !on; if (!on) return;
+    const cv = $("fr"), hh = { samp: "230px", resp: "180px" }[mode] || "220px"; if (cv.style.height !== hh) cv.style.height = hh;
+    const [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
+    const spec = b.fr();
+    if (spec.sig) return drawSig(g, W, H, spec.sig, mode === "resp" ? "resp" : "samp");
+    // the Bode plot: gain and phase in two boxes, against ω on a logarithmic scale
+    const gap = 10, G = spec.G, w0 = 0.05, w1 = 50, n = 300, ws = Array.from({ length: n + 1 }, (_, i) => w0 * (w1 / w0) ** (i / n));
+    const unwrap = Gf => { let prev = 0; return ws.map(w => { const v = Gf(w); let p = Math.atan2(v[1], v[0]); while (p - prev > Math.PI) p -= 2 * Math.PI; while (p - prev < -Math.PI) p += 2 * Math.PI; prev = p; return [abs(v), p * 180 / Math.PI]; }); };
+    const tot = unwrap(G), partsC = spec.parts ? spec.parts.map(unwrap) : [];
+    const upTo = spec.build && opt(b, "build") ? S.builtTo : Infinity;   // while the plot is traced, the curve stops at the ω reached
+    let glo = Infinity, ghi = -Infinity, plo = 0;
+    for (const c of [tot, ...partsC]) for (const [m, p] of c) { if (m > 0 && isFinite(m)) { glo = Math.min(glo, m); ghi = Math.max(ghi, m); } plo = Math.min(plo, p); }
+    glo = Math.min(0.1, Math.max(1e-2, 10 ** Math.floor(Math.log10(glo)))); ghi = Math.max(10, 10 ** Math.ceil(Math.log10(ghi + 1e-9)));
+    if (ghi / glo > 1e4) glo = ghi / 1e4;
+    plo = Math.min(-90, Math.max(-540, Math.floor(plo / 90) * 90));
+    const half = Math.round((H - gap) / 2), gBox = [0, 0, W, half], pBox = [0, half + gap, W, H - half - gap];
+    const L = 42, R = W - 12;
+    const gT = gBox[1] + 22, gB = gBox[1] + gBox[3] - 16, pT = pBox[1] + 22, pB = pBox[1] + pBox[3] - 16;
+    const xw = w => L + (R - L) * Math.log(w / w0) / Math.log(w1 / w0);
+    const yg = m => gT + (gB - gT) * (Math.log(ghi) - Math.log(Math.max(m, glo / 10))) / (Math.log(ghi) - Math.log(glo));
+    const yp = p => pT + (pB - pT) * (0 - Math.max(p, plo - 30)) / (0 - plo);
+    const axis = C("--axis"), grid = "rgba(150,170,215,0.22)";
+    boxFrame(g, ...gBox, "Gain |G(iω)|: the stretch"); boxFrame(g, ...pBox, "Phase arg G(iω): the rotation");
+    g.font = `10px ${C("--mono")}`; g.fillStyle = axis; g.strokeStyle = grid; g.lineWidth = 1;
+    for (let e = Math.round(Math.log10(glo)); e <= Math.log10(ghi) + 1e-9; e++) { const yy = yg(10 ** e); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = "right"; g.fillText(fmt(10 ** e), L - 4, yy + 3); }
+    const pstep = plo < -270 ? 180 : 90; for (let p = 0; p >= plo; p -= pstep) { const yy = yp(p); g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.textAlign = "right"; g.fillText(p + "°", L - 4, yy + 3); }
+    for (const w of [0.1, 1, 10]) { const xx = xw(w); g.beginPath(); g.moveTo(xx, gT); g.lineTo(xx, gB); g.moveTo(xx, pT); g.lineTo(xx, pB); g.stroke(); g.textAlign = "center"; g.fillText(fmt(w), xx, gB + 12); g.fillText(fmt(w), xx, pB + 12); }
+    g.textAlign = "right"; g.fillText("ω (rad/s)", R, gB + 12); g.fillText("ω (rad/s)", R, pB + 12);
+    const curveB = (c, col, wd) => {
+      g.strokeStyle = col; g.lineWidth = wd;
+      g.save(); g.beginPath(); g.rect(L, gT - 2, R - L, gB - gT + 4); g.clip();
+      g.beginPath(); c.forEach(([m], i) => { if (ws[i] > upTo) return; const xx = xw(ws[i]), yy = yg(m); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); g.restore();
+      g.save(); g.beginPath(); g.rect(L, pT - 2, R - L, pB - pT + 4); g.clip();
+      g.beginPath(); c.forEach(([, p], i) => { if (ws[i] > upTo) return; const xx = xw(ws[i]), yy = yp(p); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); g.restore();
+    };
+    partsC.forEach(c => curveB(c, "rgba(79,209,197,0.5)", 1));
+    curveB(tot, C("--teal"), 2.4);
+    let cap = upTo < w1 ? "Trace the Bode plot to draw the curve, one ω after another." : "Gain above, phase below, against ω on a logarithmic scale.";
+    if (spec.dots) {
+      const ins = inputArrows(sendKind(), S.N), gs = gainsOf(ins, G, mOf), few = ins.length <= 40;
+      ins.forEach((a, k) => {
+        if (a.w < w0 || gs[k].mk < 1 || (!few && k > 8 && k % 4)) return;   // only arrows already through, on G's curve
+        const q = gs[k], xx = xw(a.w);
+        g.fillStyle = q.mk > 0.5 ? C("--teal") : C("--gold");
+        if (q.l >= glo) { g.beginPath(); g.arc(xx, yg(q.l), 2.8, 0, 7); g.fill(); }
+        g.beginPath(); g.arc(xx, yp(q.p * 180 / Math.PI), 2.8, 0, 7); g.fill();
+      });
+      cap = "Each teal dot is an arrow already sent, at its ω.";
+    }
+    if (spec.mark !== undefined && spec.mark >= w0) {
+      const wv = spec.mark, v = G(wv), m = abs(v), p = Math.atan2(v[1], v[0]) * 180 / Math.PI, xx = xw(wv);
+      g.setLineDash([4, 4]); g.strokeStyle = C("--gold"); g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(xx, gT); g.lineTo(xx, gB); g.moveTo(xx, pT); g.lineTo(xx, pB); g.moveTo(L, yg(m)); g.lineTo(xx, yg(m)); g.moveTo(L, yp(p)); g.lineTo(xx, yp(p)); g.stroke(); g.setLineDash([]);
+      g.fillStyle = C("--gold"); for (const yy of [yg(m), yp(p)]) { g.beginPath(); g.arc(xx, yy, 3.5, 0, 7); g.fill(); }
+      g.font = `600 11px ${C("--mono")}`; g.textAlign = "left";
+      g.fillText(`×${m.toFixed(2)}`, Math.min(xx + 5, R - 44), yg(m) - 5); g.fillText(`${p.toFixed(0)}°`, Math.min(xx + 5, R - 34), yp(p) - 5);
+      if (spec.dots) geoB = { canvas: cv, x: xx, y: yg(m) };   // the line from this point to the arrow being sent
+      cap = spec.dots ? `Sending the arrow at ω = ${wv.toFixed(1)} rad/s: stretched ×${m.toFixed(2)}, rotated ${p.toFixed(0)}°.`
+        : `At ω = ${wv.toFixed(2)} rad/s: stretch ×${m.toFixed(2)}, rotation ${p.toFixed(0)}°.`;
+    }
+    if (spec.parts && spec.parts.length) cap = "Thin curves: the blocks. Thick: the whole process.";
+    $("frcap").textContent = cap;
+  }
+
+  // a signal's frequency response on linear scales, its length and its angle in two boxes. With samples ("samp"), a
+  // thin stem stands under the length curve at each sample's ω, as tall as the curve is high, and a dot on the angle
+  // curve. A third box, "The arrow", puts one sample's two numbers together: the arrow stands at its length, turns to
+  // its angle (up is 0°, a quarter turn clockwise −90°, as in the frequency world), and from there flies into the chain.
+  // For one or two arrows ("arrows") the boxes show the arrows themselves.
+  function drawSig(g, W, H, kind, mode) {
+    const b = B[S.beat], gold = C("--gold"), axis = C("--axis"), grid = "rgba(150,170,215,0.22)", gap = 10;
+    const third = kind !== "arrows" && mode === "samp", AB = third ? Math.min(150, Math.round(W * 0.32)) : 0, LW = W - (third ? AB + gap : 0);
+    const mH = Math.round((H - gap) * 0.5), mBox = [0, 0, LW, mH], aBox = [0, mH + gap, LW, H - mH - gap];
+    const L = 46, R = LW - 14, mT = 24, mB = mH - 18, aT = aBox[1] + 22, aB = H - 18;
+    let pts, curve = null, wTop;
+    if (kind === "arrows") {
+      const arr = b.arrows();
+      pts = arr.map(a => ({ w: a.w, h: Math.hypot(a.re, a.im), ang: Math.atan2(a.im, a.re) }));
+      wTop = Math.max(4, ...pts.map(p => p.w + 0.5));
+    } else {
+      const sm = samples(kind, S.N), F = FOF[kind];
+      pts = sm.map(s => ({ w: s.w, h: stemOf(s), ang: s.still ? 0 : Math.atan2(s.F[1], s.F[0]), still: s.still }));
+      wTop = topOf(sm);
+      const n = 400; curve = [];
+      for (let i = 0; i <= n; i++) { const w = wTop * i / n; if (kind === "step" && w < DW * 0.5) continue; curve.push([w, F(w)]); }
+    }
+    let hTop = 0; for (const p of pts) hTop = Math.max(hTop, p.h);
+    if (curve && kind !== "step") for (const [, v] of curve) hTop = Math.max(hTop, abs(v));
+    hTop = kind === "arrows" ? Math.max(1.6, hTop * 1.15) : hTop * 1.12;
+    const xw = w => L + (R - L) * w / wTop, ym = v => mB - (mB - mT) * Math.min(v, hTop * 1.04) / hTop, ya = d => aT + (aB - aT) * (180 - d) / 360;
+    boxFrame(g, ...mBox, kind === "arrows" ? "Length of each arrow" : "Length |F(iω)|");
+    boxFrame(g, ...aBox, kind === "arrows" ? "Starting angle of each arrow" : "Angle arg F(iω)");
+    g.font = `10px ${C("--mono")}`; g.lineWidth = 1;
+    const vs = niceStep(hTop / 4);
+    for (let v = 0; v <= hTop + 1e-9; v += vs) { const yy = ym(v); g.strokeStyle = v ? grid : "rgba(190,205,240,0.55)"; g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); g.fillStyle = axis; g.textAlign = "right"; g.fillText(fmt(+v.toFixed(3)), L - 5, yy + 3); }
+    for (const d of [180, 90, 0, -90, -180]) { const yy = ya(d); g.strokeStyle = d ? grid : "rgba(190,205,240,0.55)"; g.beginPath(); g.moveTo(L, yy); g.lineTo(R, yy); g.stroke(); if (d % 180 === 0 || d === -90) { g.fillStyle = axis; g.textAlign = "right"; g.fillText(d + "°", L - 5, yy + 3); } }
+    const ws = niceStep(wTop / (third ? 4 : 6));
+    g.textAlign = "center";
+    for (let w = 0; w <= wTop + 1e-9; w += ws) { const xx = xw(w); g.strokeStyle = grid; g.beginPath(); g.moveTo(xx, mT); g.lineTo(xx, mB); g.moveTo(xx, aT); g.lineTo(xx, aB); g.stroke(); g.fillStyle = axis; g.fillText(fmt(w), xx, mB + 13); g.fillText(fmt(w), xx, aB + 13); }
+    g.textAlign = "right"; g.fillText("ω (rad/s)", R, mT - 2);
+    if (curve) {
+      g.save(); g.beginPath(); g.rect(L, mT - 2, R - L, mB - mT + 4); g.clip();
+      g.strokeStyle = gold; g.lineWidth = 2; g.beginPath(); curve.forEach(([w, v], i) => { const xx = xw(w), yy = ym(abs(v)); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke(); g.restore();
+      g.save(); g.beginPath(); g.rect(L, aT - 2, R - L, aB - aT + 4); g.clip();
+      g.strokeStyle = gold; g.lineWidth = 2; g.beginPath(); let prev = null;
+      curve.forEach(([w, v]) => { const d = Math.atan2(v[1], v[0]) * 180 / Math.PI, xx = xw(w), yy = ya(d); if (prev === null || Math.abs(d - prev) > 180) g.moveTo(xx, yy); else g.lineTo(xx, yy); prev = d; });
+      g.stroke(); g.restore();
+    }
+    // the step's average, ½: the extra arrow at ω = 0, a spike apart from the curve 1/ω
+    const spike = (alpha, lw) => { if (kind !== "step") return; g.globalAlpha = alpha; arrowLine(g, xw(0), ym(0), xw(0), mT + 2, "#ffe2a0", lw, true); g.globalAlpha = 1; g.font = `10px ${C("--mono")}`; const lt = "← the average ½", tw = g.measureText(lt).width; g.fillStyle = "rgba(28,39,68,0.9)"; g.fillRect(xw(0) + 5, mT + 2, tw + 6, 14); g.fillStyle = "#ffe2a0"; g.textAlign = "left"; g.fillText(lt, xw(0) + 8, mT + 12); };
+    if (mode === "resp") { spike(1, 2.6); $("frcap").textContent = "Two pictures of one frequency response, against the same ω."; return; }
+    // which sample "The arrow" shows: the one flying in, or the one picked
+    const flying = S.fly < 1, inChain = chainOn(b) && opt(b, "fly") && !flying;
+    let sel = Math.max(0, Math.min(pts.length - 1, S.selK ?? 1)), selU = 1;
+    if (flying) { for (let k = pts.length - 1; k >= 0; k--) { const u = flyU(k, pts.length); if (u > 0) { sel = k; selU = u; break; } } }
+    const few = pts.length <= 45, xs = [];
+    pts.forEach((p, k) => {
+      const xx = xw(p.w), y0 = ym(0), y1 = ym(p.h); xs.push(xx);
+      const gone = (flying && flyU(k, pts.length) > TURN_END) || inChain, on = third && k === sel;
+      if (p.still) { spike(gone && !on ? 0.2 : on ? 1 : 0.6, on ? 2.8 : 1.6); return; }
+      if (kind === "arrows") { arrowLine(g, xx, y0, xx, y1, gold, 2, y0 - y1 > 8); }
+      else { g.globalAlpha = on ? 1 : gone ? 0.15 : 0.5; arrowLine(g, xx, y0, xx, y1, on ? "#fff3d0" : gold, on ? 2.6 : 1.1, on); g.globalAlpha = 1; }
+      if (few || k % 2 === 0 || on) {
+        const yy = ya(p.ang * 180 / Math.PI);
+        g.fillStyle = on ? "#fff3d0" : C("--ink"); g.globalAlpha = third && !on ? 0.6 : 1;
+        g.beginPath(); g.arc(xx, yy, on ? 3.6 : 2.2, 0, 7); g.fill(); g.globalAlpha = 1;
+        if (kind === "arrows" || on) { const th = -Math.PI / 2 - p.ang, nl = 12; arrowLine(g, xx, yy, xx + nl * Math.cos(th), yy + nl * Math.sin(th), on ? "#fff3d0" : gold, 1.6, true); }
+      }
+    });
+    if (kind === "arrows") { geoP = null; $("frcap").textContent = "Each arrow at its ω. Angle: up is 0°, to the right −90°."; return; }
+    // The arrow: one sample's length and angle put together
+    const cx0 = LW + gap, p = pts[sel];
+    boxFrame(g, cx0, 0, AB, H, "The arrow");
+    const cx = cx0 + AB / 2, cy = 34 + (H - 80) / 2, rr = Math.min(AB / 2 - 12, (H - 80) / 2), sB = rr / hTop;
+    g.strokeStyle = grid; g.lineWidth = 1; g.beginPath(); g.moveTo(cx0 + 8, cy); g.lineTo(cx0 + AB - 8, cy); g.moveTo(cx, cy - rr - 4); g.lineTo(cx, cy + rr + 4); g.stroke();
+    g.fillStyle = axis; g.font = `9px ${C("--mono")}`; g.textAlign = "left"; g.fillText("Re", cx + 3, cy - rr + 6); g.fillText("Im", cx0 + 8, cy - 4);
+    const len = p.still ? rr : p.h * sB, angF = p.still ? 0 : p.ang;
+    const turnU = flying && sel === pts.length - 1 && selU >= 1 ? 1 : flying ? Math.max(0, Math.min(1, (selU - STAND_END) / (TURN_END - STAND_END))) : 1;
+    const shown = !(flying && selU > TURN_END);   // once it has left, the box waits for the next one
+    const th = -Math.PI / 2 - angF * turnU;
+    if (Math.abs(angF) > 0.05 && turnU > 0) { g.strokeStyle = "rgba(236,230,214,0.6)"; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, Math.min(22, len * 0.5 + 8), -Math.PI / 2, th, angF > 0); g.stroke(); }
+    if (shown) arrowLine(g, cx, cy, cx + len * Math.cos(th), cy + len * Math.sin(th), p.still ? "#ffe2a0" : "#fff3d0", 2.6, true);
+    g.fillStyle = C("--ink"); g.font = `10px ${C("--mono")}`; g.textAlign = "center";
+    g.fillText(`ω = ${fmt(p.w)}`, cx, H - 36);
+    g.fillText(p.still ? "average ½" : `length ${p.h.toFixed(2)}`, cx, H - 23);
+    g.fillText(p.still ? "never rotates" : `angle ${(p.ang * 180 / Math.PI).toFixed(0)}°`, cx, H - 10);
+    geoP = { canvas: $("fr"), box: { cx, cy, sB, rr }, pts, xs };
+    $("frcap").textContent = `${pts.length} arrows. Click a stem to see its arrow. Angle: up is 0°, to the right −90°.`;
+  }
+  // stacking: each arrow stands in "The arrow" (to STAND_END of its time), turns to its angle (to TURN_END), then flies
+  // into the chain. The first four go one at a time, slowly; the rest follow quickly.
+  const STAND_END = 0.15, TURN_END = 0.45, FLY_SLOW = 4;
+  function flyPlan(n) { const m = n - S.flyFrom, slow = Math.min(FLY_SLOW, m), rest = m - slow; return { slow, rest, T: 1.5 * slow + (rest ? 2 : 0) + 0.7 }; }
+  const flyS0 = (j, p) => j < p.slow ? 1.5 * j : 1.5 * p.slow + 2 * (j - p.slow) / Math.max(1, p.rest);
+  const flyD = (j, p) => j < p.slow ? 1.4 : 0.6;
+  const flyU = (k, n) => { if (k < S.flyFrom) return 1; const p = flyPlan(n), j = k - S.flyFrom; return Math.max(0, Math.min(1, (S.fly * p.T - flyS0(j, p)) / flyD(j, p))); };
+
+  function drawFly(b) {
+    const cv = $("fly"), d = window.devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+    if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
+    const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
+    if (S.sending && geoB && geo && geo.hiMid) {   // a line from the arrow's ω on the Bode plot to the arrow in the chain
+      const pr = geoB.canvas.getBoundingClientRect(), cr = cave.getBoundingClientRect();
+      const x0 = pr.left + geoB.x, y0 = pr.top + geoB.y, x1 = cr.left + geo.hiMid[0], y1 = cr.top + geo.hiMid[1];
+      g.strokeStyle = "rgba(255,255,255,0.8)"; g.lineWidth = 1.5; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]);
+      g.fillStyle = "#fff"; for (const [x, y] of [[x0, y0], [x1, y1]]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+    }
+    if (S.fly >= 1 || !geoP || !geoP.box || !geo) return;
+    const pr = geoP.canvas.getBoundingClientRect(), cr = cave.getBoundingClientRect(), bx0 = pr.left + geoP.box.cx, by0 = pr.top + geoP.box.cy;
+    const arrows = traces(b).arrows, n = arrows.length;
+    const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+    let re = 0, im = 0;
+    const Pc = (r, i) => [cr.left + geo.ox - i * geo.sc, cr.top + geo.oy - r * geo.sc];
+    const gold = C("--gold"), wd = n > 60 ? 1.3 : 2, heads = n <= 40;
+    arrows.forEach((a, k) => {
+      const tail = Pc(re, im); re += a.re; im += a.im; const head = Pc(re, im);
+      const raw = flyU(k, n); if (raw <= TURN_END || !geoP.pts[k]) return;   // still in "The arrow", or not yet out
+      const u = ease((raw - TURN_END) / (1 - TURN_END)), p = geoP.pts[k];
+      const L0 = p.still ? geoP.box.rr : p.h * geoP.box.sB, L1 = Math.hypot(head[0] - tail[0], head[1] - tail[1]), th = -Math.PI / 2 - Math.atan2(a.im, a.re);
+      const x0 = bx0 + (tail[0] - bx0) * u, y0 = by0 + (tail[1] - by0) * u, len = L0 + (L1 - L0) * u;
+      arrowLine(g, x0, y0, x0 + len * Math.cos(th), y0 + len * Math.sin(th), raw < 1 ? "#fff3d0" : gold, raw < 1 ? wd + 0.8 : wd, heads || raw < 1);
+    });
+  }
+
+  // ---------- pointer: dragging tips, drawing on the paper ----------
+  let drawing = null, dragK = null, dragWas = false;
+  const cave = $("cave");
+  // dragging an arrow's tip: the arrow's value at t = 0 is set so that at the current time its tip is under the pointer
+  function dragTo(e) {
+    const b = B[S.beat], r = cave.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const arrows = b.arrows(), t = S.t;
+    let tre = 0, tim = 0; for (let j = 0; j < dragK; j++) { const v = at(arrows[j], t); tre += v[0]; tim += v[1]; }
+    let vr = (geo.oy - y) / geo.sc - tre, vi = (geo.ox - x) / geo.sc - tim;
+    const L = Math.hypot(vr, vi), cap = Math.max(0.05, Math.min(1.5, L)); if (L > 0) { vr *= cap / L; vi *= cap / L; }
+    const w = arrows[dragK].w, c = Math.cos(w * t), sn = Math.sin(w * t);
+    S[b.drag][dragK] = { re: vr * c + vi * sn, im: -vr * sn + vi * c };
+  }
+  function paperPoint(e) {
+    const r = cave.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!geo || x > geo.pR + 4 || x < geo.pL - 4) return null;
+    const s = B[S.beat].t0 + (x - geo.pL) / geo.pps, v = (geo.oy - y) / geo.sc;
+    return [s, Math.max(-3, Math.min(3, v))];
+  }
+  cave.addEventListener("pointerdown", e => {
+    const b = B[S.beat];
+    if (b.drag && geo) {
+      const r = cave.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (x < geo.fx0) return;
+      const P = (re, im) => [geo.ox - im * geo.sc, geo.oy - re * geo.sc];
+      const tips = tipsAt(b.arrows(), S.t, P); let best = -1, bd = 60;
+      tips.forEach(([tx, ty], k) => { const d = Math.hypot(tx - x, ty - y); if (d < bd) { bd = d; best = k; } });
+      if (best < 0) return;
+      dragK = best; dragWas = S.playing; S.playing = false; cave.setPointerCapture(e.pointerId); cave.style.cursor = "grabbing"; dragTo(e); return;
+    }
+    if (!canDraw(b)) return;
+    S.playing = false; S.fly = 1; setRun();
+    const p = paperPoint(e); if (!p) return;
+    cave.setPointerCapture(e.pointerId); drawing = p;
+    if (S.shape !== "yours") { S.shape = "yours"; const s = $("d-shape"); if (s) s.value = "yours"; }
+    paint(p, p);
+  });
+  $("fr").addEventListener("pointerdown", e => {   // a click on the samples picks the arrow "The arrow" shows
+    if (!geoP || !geoP.xs || S.fly < 1) return;
+    const x = e.clientX - $("fr").getBoundingClientRect().left; let best = 0;
+    geoP.xs.forEach((xx, k) => { if (Math.abs(xx - x) < Math.abs(geoP.xs[best] - x)) best = k; }); S.selK = best;
+  });
+  cave.addEventListener("pointermove", e => { if (dragK !== null) { dragTo(e); return; } if (!drawing) return; const p = paperPoint(e); if (!p) return; paint(drawing, p); drawing = p; });
+  addEventListener("pointerup", () => {
+    drawing = null;
+    if (dragK !== null) { dragK = null; S.playing = dragWas; cave.style.cursor = "grab"; setRun(); }
+  });
+  function paint([s0, v0], [s1, v1]) {
+    if (s1 < s0) [s0, v0, s1, v1] = [s1, v1, s0, v0];
+    for (let j = Math.max(0, Math.ceil(s0 / DRAW_DT)); j * DRAW_DT <= Math.min(DRAW_END, s1); j++) { const s = j * DRAW_DT, f = s1 > s0 ? (s - s0) / (s1 - s0) : 0; drawn[j] = v0 + f * (v1 - v0); }
+    if (s0 === s1) { const j = Math.round(s0 / DRAW_DT); if (j >= 0 && j * DRAW_DT <= DRAW_END) drawn[j] = v1; }
+    if (s1 > DRAW_END - 0.4) for (let j = Math.ceil(Math.max(0, s1) / DRAW_DT); j * DRAW_DT <= DRAW_END; j++) drawn[j] = v1;   // a stroke ending at the paper's edge reaches t = 10
+    fade();
+  }
+
+  // ---------- the step-through ----------
+  // what a step lets the student run: "none", "fwd" (with a rewind to t0 first, where t0 < 0) or "both" (from t = 0 either way)
+  const runMode = b => { if (!chainOn(b)) return "none"; return opt(b, "run") || "fwd"; };
+  const rewinds = b => b.t0 < 0 && runMode(b) === "fwd";
+  function setRun() {
+    const b = B[S.beat];
+    $("run").textContent = S.rewinding ? "Rewinding…" : S.playing && S.dir > 0 ? "Pause" : S.t >= b.t1 - 1e-6 ? "Run again" : "Run";
+    $("run").disabled = !!S.rewinding || S.sending || S.fly < 1;
+    $("runback").textContent = S.playing && S.dir < 0 ? "Pause" : "Run backwards";
+    const s = $("d-send"); if (s) { s.textContent = S.sending ? "Sending…" : S.m > 0 ? (b.one ? "Back to the input" : "Back to the step") : "Send through G(s)"; s.disabled = S.sending; }
+  }
+  const start = b => Math.max(b.t0, 0);
+  function restart(b) { S.trail = []; S.playing = false; S.rewinding = false; S.t = S.lo = S.hi = start(b); S.dir = 1; }
+  function show(i) {
+    S.beat = Math.max(0, Math.min(B.length - 1, i)); const b = B[S.beat];
+    S.seen.add(S.beat);
+    S.sending = false; S.runAfterSend = false; S.sweeping = false; S.builtTo = 0; if (b.send) { S.m = 0; S.sw = 0; }
+    if (b.Nstart) S.N = b.Nstart;
+    if (b === B.at(-1)) S.cos = "switched";
+    S.step = 0;
+    renderStep(b);
+  }
+  function renderMenu() {
+    const m = $("menu");
+    m.innerHTML = B.map((x, i) => `<button type="button" data-i="${i}" class="${i === S.beat ? "on" : S.seen.has(i) ? "seen" : ""}" title="${i + 1}. ${esc(x.title)}" aria-label="Beat ${i + 1}: ${esc(x.title)}"${i === S.beat ? ' aria-current="step"' : ""}>${i + 1}</button>`).join("") + `<span class="now">${esc(B[S.beat].short || B[S.beat].title)}</span>`;
+    m.querySelectorAll("button").forEach(x => x.onclick = () => show(+x.dataset.i));
+  }
+  function renderStep(b) {
+    const st = curStep(b), n = b.steps ? b.steps.length : 1, last = !b.steps || S.step === n - 1;
+    renderMenu();
+    $("count").textContent = `Beat ${S.beat + 1} of ${B.length}`;
+    $("stepdots").innerHTML = b.steps ? b.steps.map((x, i) => `<button type="button" data-i="${i}" class="${i === S.step ? "on" : ""}" title="${esc(x.title)}" aria-label="Step ${i + 1}: ${esc(x.title)}"></button>`).join("") : "";
+    $("stepdots").querySelectorAll("button").forEach(x => x.onclick = () => goStep(+x.dataset.i));
+    $("title").textContent = st && st.title ? st.title : b.title;
+    const text = st ? st.text : b.text, aside = st ? st.aside : b.aside;
+    const look = st && st.look ? st.look : !st ? b.look : null, answer = st && st.look ? st.answer : !st ? b.answer : null;
+    $("text").innerHTML = text + (aside ? `<p class="aside">${aside}</p>` : "") + (look ? `<p class="look"><b>Look for:</b> ${look}${answer ? `<button id="reveal" class="reveal" type="button">Answer</button>` : ""}</p>` : "") + (answer ? `<p class="ans" id="ans" hidden>${answer}</p>` : "");
+    const rv = $("reveal"); if (rv) rv.onclick = () => { $("ans").hidden = false; rv.hidden = true; };
+    $("back").disabled = S.beat === 0 && S.step === 0; $("next").disabled = S.beat === B.length - 1 && last;
+    $("next").textContent = last ? "Next →" : "Continue →";
+    const rm = runMode(b);
+    $("run").hidden = rm === "none"; $("runback").hidden = rm !== "both";
+    $("keys").textContent = "Keys: → next, ← back, 1–9 a beat" + (rm === "none" ? "." : ", Space runs or pauses" + (rm === "both" ? ", B runs backwards." : "."));
+    restart(b); S.view = null; S.hview = null; S.morph = 1;
+    if (opt(b, "fly")) { S.flyFrom = 0; S.fly = 0; } else S.fly = 1;
+    cave.style.cursor = b.drag ? "grab" : canDraw(b) ? "crosshair" : "default";
+    buildCtrls(b); drawBd(b); setRun();
+  }
+  function goStep(i) { const b = B[S.beat]; S.step = i; S.sending = false; if (opt(b, "sent")) { S.m = 1; S.sw = sendTotal(); } else if (b.send) { S.m = 0; S.sw = 0; } if (S.sweeping) { S.sweeping = false; S.builtTo = 0; S.w7 = 1; } renderStep(b); }
+  function forward() { const b = B[S.beat]; if (b.steps && S.step < b.steps.length - 1) goStep(S.step + 1); else if (S.beat < B.length - 1) show(S.beat + 1); }
+  function backward() { const b = B[S.beat]; if (b.steps && S.step > 0) goStep(S.step - 1); else if (S.beat > 0) show(S.beat - 1); }
+  let last = performance.now();
+  const RWT = 1.1;   // seconds the rewind to t0 takes
+  function frame(now) {
+    const b = B[S.beat], dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (S.sweeping) {   // tracing the Bode plot: ω sweeps from 0.05 to 50 rad/s and the curve follows it
+      S.swp = Math.min(1, S.swp + dt / 5); S.w7 = 0.05 * 1000 ** S.swp; S.builtTo = S.w7;
+      const r = $("d-w7"); if (r) { r.value = Math.min(4, S.w7); r.previousSibling.textContent = DIALS.w7.f(S.w7); }   // the slider follows the trace
+      if (S.swp >= 1) { S.sweeping = false; S.builtTo = Infinity; S.w7 = 1; buildCtrls(b); }
+    }
+    if ($("gcalc")) $("gcalc").innerHTML = gcalc();
+    if (S.sending) { S.sw += dt; S.m = Math.min(1, S.sw / sendTotal()); if (S.m >= 1) { S.sending = false; setRun(); if (S.runAfterSend) { S.runAfterSend = false; run(); } } }
+    if (S.morph < 1) S.morph = Math.min(1, S.morph + dt / 0.45);
+    if (S.fly < 1) { S.fly = Math.min(1, S.fly + dt / flyPlan(traces(b).arrows.length).T); if (S.fly >= 1) setRun(); }
+    if (b.drag && $("readout")) {
+      const deg = a => (Math.atan2(a.im, a.re) * 180 / Math.PI).toFixed(0);
+      $("readout").innerHTML = S[b.drag].map((a, k) => `${S[b.drag].length > 1 ? `Arrow ${k + 1}: ` : ""}length A = ${Math.hypot(a.re, a.im).toFixed(2)}, starting angle φ = ${deg(a)}°`).join("<br>");
+    }
+    if (S.rewinding) {   // ease the mechanism and the pen back from t = 0 to t0, writing nothing
+      S.rw = Math.min(1, S.rw + dt / RWT); const u = S.rw < 0.5 ? 2 * S.rw * S.rw : 1 - (-2 * S.rw + 2) ** 2 / 2;
+      S.t = b.t0 * u;
+      if (S.rw >= 1) { S.rewinding = false; S.t = S.lo = S.hi = b.t0; S.dir = 1; S.playing = true; setRun(); }
+    } else if (S.playing && !S.sending) {
+      S.t += S.dir * dt * 0.9;
+      if (S.dir > 0 && S.t >= b.t1) { S.t = b.t1; S.playing = false; setRun(); }
+      if (S.dir < 0 && S.t <= b.t0) { S.t = b.t0; S.playing = false; setRun(); }
+      S.lo = Math.min(S.lo, S.t); S.hi = Math.max(S.hi, S.t);
+    }
+    requestAnimationFrame(frame);   // first, so one bad frame cannot stop the loop
+    draw(now);
+    drawFly(b);
+  }
+  function run() {
+    const b = B[S.beat];
+    if (S.sending || S.rewinding || S.fly < 1 || runMode(b) === "none") return;
+    if (S.playing && S.dir > 0) { S.playing = false; setRun(); return; }
+    if (b.send && S.m === 0) { S.sending = true; S.runAfterSend = true; setRun(); return; }   // Run on a step not yet sent sends it first
+    const fresh = S.t >= b.t1 - 1e-6 || (S.t === start(b) && S.lo === S.hi);
+    if (fresh) restart(b);
+    if (fresh && rewinds(b)) { S.rewinding = true; S.rw = 0; setRun(); return; }
+    if (S.t < start(b) && !rewinds(b)) S.t = start(b);
+    S.dir = 1; S.playing = true; setRun();
+  }
+  function runBack() {
+    const b = B[S.beat];
+    if (S.sending || S.fly < 1 || runMode(b) !== "both") return;
+    if (S.playing && S.dir < 0) { S.playing = false; setRun(); return; }
+    if (S.t <= b.t0 + 1e-6 || S.t > start(b)) S.t = start(b);
+    S.dir = -1; S.playing = true; setRun();
+  }
+  $("runback").onclick = runBack;
+  $("next").onclick = forward;
+  $("back").onclick = backward;
+  $("run").onclick = run;
+  addEventListener("keydown", e => {
+    if ((e.target.tagName === "INPUT" || e.target.tagName === "SELECT") && (e.key.startsWith("Arrow") || e.key === " ")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight") forward();
+    else if (e.key === "ArrowLeft") backward();
+    else if (e.key === " ") { e.preventDefault(); run(); }
+    else if (e.key === "b" || e.key === "B") runBack();
+    else if (/^[1-9]$/.test(e.key) && +e.key <= B.length) show(+e.key - 1);
+  });
+  addEventListener("hashchange", openHash);
+  addEventListener("resize", () => drawBd(B[S.beat]));
+  // #b4 opens beat 4; #b4-s2 at its step 2; -t25 at t = 2.5 s, -tm15 at t = −1.5 s; -sent with the arrows sent, -sw30 part way through sending (for screenshots)
+  function openHash() {
+    const h = /^#b(\d+)(?:-s(\d+))?(?:-t(m?)(\d+))?(-sent)?(?:-sw(\d+))?(?:-(forever))?$/.exec(location.hash);
+    if (!h) return false;
+    show(+h[1] - 1);
+    const b = B[S.beat];
+    if (h[7]) { S.cos = "forever"; buildCtrls(b); }
+    if (h[2] && b.steps) goStep(Math.max(1, Math.min(b.steps.length, +h[2])) - 1);
+    if (h[4]) { S.fly = 1; S.t = (h[3] ? -1 : 1) * h[4] / 10; S.lo = Math.min(S.lo, S.t, 0); S.hi = Math.max(S.hi, S.t); }
+    if (h[5]) { S.m = 1; S.sw = sendTotal(); }
+    if (h[6]) { S.sw = h[6] / 10; S.m = S.sw / sendTotal(); S.sending = true; }
+    setRun(); return true;
+  }
+  if (!openHash()) show(0);
+  requestAnimationFrame(frame);
+})();
+</script>
