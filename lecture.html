@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interactive lecture</title>
+<meta name="robots" content="noindex"><link rel="icon" type="image/png" href="pack/icon.png"><link href="site.css" rel="stylesheet"><link href="pack/katex/katex.css" rel="stylesheet"><link href="lecture.css" rel="stylesheet">
+</head>
+<body class="lecture">
+<header class="site bar"><nav aria-label="Main"><a class="house" href="index.html" aria-label="Home"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 14.2 14 4l11 10.2M6.4 11.6V24h15.2V11.6M11.6 24v-7.4h4.8V24"/></svg></a><a href="research.html">Research</a><a href="publications.html">Publications</a><a href="teaching.html" aria-current="page">Teaching</a><a href="people.html">People</a><a href="puzzles.html">Puzzles</a><a href="cv.html">CV</a></nav></header>
+<main>
+<div class="stage"><canvas role="img"></canvas><button class="hold"></button></div>
+<div class="words" aria-live="polite"><p class="name"></p><h1></h1><p class="say"></p></div>
+<label class="dial"><span></span><output></output><input type="range"></label>
+<div class="way"><button class="back">Back</button><span class="marks" role="img"></span><button class="next">Next</button></div>
+</main>
+<script src="lecture.js"></script><script src="sawmill.js"></script><script src="sawmill-scene.js"></script><script src="lecture-governor.js"></script><script src="lecture-integral.js"></script><script src="lecture-hunting.js"></script><script src="lecture-stability.js"></script><script src="lecture-maths.js"></script>
+<script>Lecture.start();</script>
+</body>
+</html>

@@ -1,12 +1,12 @@
 // Teaching, by topic. Three courses. say: one line. m: the moving picture of the course. In each topic: m interactive lectures, v video lectures.
-// m: [title, lesson id, file, picture, sentence]. v: [title, YouTube id, 1 if it has a tile on the map].
+// m: [title, lesson id, file, sentence]. No file: it is one of the new lectures, in lecture.html. v: [title, YouTube id, 1 if it has a tile on the map].
 const TOPICS = [
   { name: "Basic control", say: "Models, PID control and the frequency response, up to the limits of feedback.", m: ["steps", 8.5], topics: [
     { name: "Feedback and PID control", m: [["From pedal to PID", "pedal", "01-from-pedal-to-pid", "Hold a car at 110 km/h by hand, then with P, I and D."]] },
     { name: "Dynamic models and linearisation", m: [["Hired at the Ritz", "ritz", "02-hired-at-the-ritz", "State, linearisation, transfer functions and block diagrams, from a waiter's arm."]], v: [["Convolution systems", "DEPhVr85_bE", 1], ["Ordinary differential equations and delays", "YvoQBjCkbJ8"]] },
     { name: "The Laplace transform", m: [["We don't need t", "laplace", "laplace-explainer", "Solving a differential equation without solving it, on a hoverboard."]], v: [["The Laplace transform", "g14Ived-KM0"], ["Transfer functions", "daCID6jxGB8"], ["The initial value theorem", "kXngQSvXCX0"], ["The final value theorem", "MJkSu2hYWoI"]] },
     { name: "Poles and step responses", m: [["The Contessa's soufflé", "souffle", "03-the-contessas-souffle", "Slow poles, fast poles and the final value, in a dumbwaiter."]] },
-    { name: "Pole placement and stability", m: [["The hunting mill", "mill", "05-the-hunting-mill", "Tune the governor of a sawmill, and find the gain at which it starts to swing."]] },
+    { name: "Pole placement and stability", m: [["Integral action and stability in a sawmill", "mill", "", "Tune the governor of a sawmill, and find the gain at which the speed starts to oscillate."]] },
     { name: "Frequency response", m: [["Two worlds of arrows", "arrows", "04-two-worlds-of-arrows", "Signals as sums of rotating arrows, and the Bode plot."]] },
     { name: "The Nyquist criterion and stability margins", m: [["The singing repeater", "repeater", "06-the-singing-repeater", "Keep a 1931 telephone line in tune. With sound."]], v: [["The argument function", "OvOlYscpvl0"], ["The argument principle", "WmfrK4l1TiI"], ["The Nyquist stability criterion", "XRDqbEVO2w0", 1]] },
     { name: "Disturbances, sensitivity and integral action", m: [["The fog crossing", "fog", "07-the-fog-crossing", "Steer a ship to Sassnitz through wind and waves."]], v: [["Design objectives", "sfoVORNWPLc", 1], ["Process disturbances", "sy1wHIgvlEg"], ["Measurement noise", "B7hkxiXSoCg"], ["Process uncertainty", "i-UEBDxYrOg"]] },
@@ -27,5 +27,5 @@ const TOPICS = [
     { name: "Anti-windup", v: [["Integrator windup", "z-IenBvGoYY"], ["Anti-windup compensation", "QaffgVgcRr0"]] } ] },
 ];
 // The tiles of the map: every interactive lecture under the name of its topic, then the marked videos.
-const TAUGHT = TOPICS.map((G) => [...G.topics.flatMap((T) => (T.m || []).map(([t, i, f, say]) => ({ t, s: T.name, topic: T.name, say, k: "Interactive lecture", i, o: `pack/lessons/${f}.html` }))), ...G.topics.flatMap((T) => (T.v || []).map(([t, v]) => ({ t, v, topic: T.name, k: "Video lecture" })))]);
+const TAUGHT = TOPICS.map((G) => [...G.topics.flatMap((T) => (T.m || []).map(([t, i, f, say]) => ({ t, s: T.name, topic: T.name, say, k: "Interactive lecture", i, o: f && `pack/lessons/${f}.html` }))), ...G.topics.flatMap((T) => (T.v || []).map(([t, v]) => ({ t, v, topic: T.name, k: "Video lecture" })))]);
 if (typeof module !== "undefined") module.exports = { TOPICS, TAUGHT };
