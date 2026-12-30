@@ -1,4 +1,4 @@
-// Integral action and stability in a sawmill, part 1: the governor. Drawn with sawmill.js.
+// PI control and stability, in a sawmill, part 1: the governor. Drawn with sawmill.js.
 // The speed y: y' = -y + u - M, with M = 0.3 while a log is in the saw. Without the governor the valve stays at u = 0.8. With it u = K (1 - y), where 1 is the speed the owner wants, so the speed rests at (K - M) / (1 + K) and the error at (1 + M) / (1 + K), which is never zero.
 // In the step on the loop the visitor holds the speed and lets go. Then the same equation brings it back, shown four times slower so that it can be followed.
 // The story is told in the words. The animals belong to the picture, and no sentence mentions them.

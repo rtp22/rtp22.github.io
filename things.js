@@ -14,7 +14,7 @@ const Things = (() => {
   // Every thing has the name and the address that items.js gives it.
   function of(it) { const c = C[it.w ?? 0], n = esc(it.name || typo(it.title)).replace(/H-infinity/g, `<span class="whole">H-infinity</span>`), s = it.story && STORIES.find((q) => q.slug === it.story), base = { c, ...(it.v && it.w === 5 && drawn(it) ? duo(pic(it, c), it.v) : pic(it, c)), title: n, href: it.at, item: it };
     if (it.paper) return { ...base, at: `${it.kind}, ${it.year}`, by: who(it), where: esc(it.where), ...WORDS[it.slug], go: it.link ? ["Read", it.link] : ["No copy online", ""], full: () => full(it) };
-    if (it.kind === "Interactive lecture") return { ...base, at: it.kind, ...WORDS["l-" + it.i], go: ["Start", it.o ? `lesson.html#${it.i}` : "lecture.html"], full: () => side(it) };
+    if (it.kind === "Interactive lecture") return { ...base, at: it.kind, ...(it.o ? {} : { say: "In this interactive lecture you will learn:" }), ...WORDS["l-" + it.i], go: ["Start", it.o ? `lesson.html#${it.i}` : "lecture.html"], full: () => side(it) };
     if (s) return { ...base, at: `${it.kind}, ${s.year}`, ...(WORDS["s-" + TALE[it.story]] || WORDS["v-" + TALE[it.story]] || WORDS["p-" + TALE[it.story]]), go: s.play || ["Read", it.at], also: s.play ? ["Read", it.at] : s.watch ? ["Watch", YT + s.watch] : null };
     const e = { ...base, at: esc(it.kind || ""), say: it.say && esc(it.say), full: () => side(it) };
     if (it.v) return { ...e, wide: drawn(it) ? 0 : 1, ...WORDS["v-" + (VID[it.v] || it.v)], go: ["Watch", YT + it.v] };

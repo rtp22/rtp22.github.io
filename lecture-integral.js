@@ -1,4 +1,4 @@
-// Integral action and stability in a sawmill, part 2: integral action. The picture is sawmill-scene.js.
+// PI control and stability, in a sawmill, part 2: integral action. The picture is sawmill-scene.js.
 // The speed y: y' = -y + u - M, with M = 0.4 while a log is in the saw. The steam u = P + I, with P = K e, I' = (K / Ti) e and e = 1 - y. Without integral action I = 0. The closed loop has the poles of s^2 + (1 + K) s + K / Ti.
 // The integral action is first shown by itself, with the engine running, four times slower and less slow near the end: a small wheel turns as long as there is an error and opens the valve, the stream in the pipe grows, and on the slate piece after piece of the error falls down and is added to the steam. The speed climbs until no error is left. RP, 30 December 2026: this is the point of the whole part. An earlier step in which the visitor set the speed hid it, since the steam then moved nothing.
 // After that the slate shows the speed and the steam over time, with the error shaded, and the same shade runs down and piles up as steam.

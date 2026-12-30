@@ -1,4 +1,4 @@
-// Integral action and stability in a sawmill, part 3: feedback can make a system unstable. The picture is sawmill-scene.js, with its bigger mill.
+// PI control and stability, in a sawmill, part 3: feedback can make a system unstable. The picture is sawmill-scene.js, with its bigger mill.
 // The longer pipe is two lags: the steam u at the valve, a' = -a + u halfway along the pipe, b' = -b + a at the engine. The speed is y' = -y + b - M, with M = 0.25 while a log is in the saw. The engine alone has its three poles in -1. With the P controller u = K (1 - y) the closed loop has the poles of (s + 1)^3 + K, as in lecture 5: for K = 8 they are -3 and +-i sqrt(3), and for a larger K two of them lie in the right half plane.
 // The valve is never less than shut, u = 0, nor more than OPEN. So the oscillations of an unstable mill grow until the valve slams shut in each of them, and then stay as large as they are.
 // The next log comes when the speed has settled, or after 24 seconds, so close to a gain of 8 the visitor waits for a long time. After a log a stable mill can also shut its valve for a moment. It slams only when the speed is well above the setpoint.
